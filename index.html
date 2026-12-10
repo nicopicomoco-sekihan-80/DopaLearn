@@ -1,0 +1,2484 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ドパガキ向け暗記プロトタイプ</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; user-select: none; }
+  body {
+    background: linear-gradient(135deg, #422006 0%, #854d0e 22%, #eab308 50%, #a16207 78%, #451a03 100%);
+    color: #fff; display: flex; justify-content: center; align-items: center;
+    min-height: 100vh; overflow-x: hidden; position: relative; transition: background 0.3s;
+  }
+
+  /* 黄金背景の上を走る斜めの白い光沢エフェクト */
+  #gold-sheen {
+    position: fixed; inset: 0; pointer-events: none; z-index: 1; overflow: hidden;
+  }
+  #gold-sheen::before, #gold-sheen::after {
+    content: ""; position: absolute; top: -50%; left: -100%;
+    width: 55%; height: 200%;
+    background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0) 0%,
+      rgba(255, 255, 255, 0.14) 30%,
+      rgba(255, 255, 255, 0.62) 50%,
+      rgba(255, 255, 255, 0.14) 70%,
+      rgba(255, 255, 255, 0) 100%
+    );
+    transform: rotate(25deg);
+    animation: goldSweep 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+  #gold-sheen::after {
+    width: 18%;
+    background: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0) 0%,
+      rgba(255, 255, 255, 0.45) 50%,
+      rgba(255, 255, 255, 0) 100%
+    );
+    animation-delay: 0.45s;
+  }
+  @keyframes goldSweep {
+    0%   { left: -90%; }
+    65%  { left: 165%; }
+    100% { left: 165%; }
+  }
+
+  /* コンボ段階に応じた背景オーラ */
+  body.tier-1 { background: linear-gradient(135deg, #713f12 0%, #ca8a04 30%, #facc15 55%, #b45309 100%); }
+  body.tier-2 { background: linear-gradient(135deg, #854d0e 0%, #eab308 35%, #fef08a 55%, #d97706 100%); }
+  body.tier-3 { animation: feverBg 0.6s linear infinite; }
+  @keyframes feverBg {
+    0%   { background: linear-gradient(135deg, #a16207 0%, #fef08a 50%, #ff0055 100%); }
+    50%  { background: linear-gradient(135deg, #00ffcc 0%, #fef08a 50%, #ca8a04 100%); }
+    100% { background: linear-gradient(135deg, #a16207 0%, #fef08a 50%, #ff0055 100%); }
+  }
+
+  /* ランダム演出用：画面フラッシュ & 集中線 */
+  #flash-layer { position: fixed; inset: 0; pointer-events: none; z-index: 90; opacity: 0; }
+  .do-flash { animation: screenFlash 0.28s ease-out forwards; }
+  @keyframes screenFlash { 0% { opacity: 0.55; } 100% { opacity: 0; } }
+
+  #speed-lines {
+    position: fixed; inset: -50%; pointer-events: none; z-index: 80; opacity: 0;
+    background: repeating-conic-gradient(from 0deg, transparent 0deg 8deg, rgba(255, 255, 255, 0.24) 8deg 10deg);
+  }
+  .do-lines { animation: pulseLines 0.45s ease-out forwards; }
+  @keyframes pulseLines {
+    0% { opacity: 0.9; transform: scale(1.2) rotate(0deg); }
+    100% { opacity: 0; transform: scale(0.9) rotate(15deg); }
+  }
+
+  /* 背景の飛び交う英単語レイヤー */
+  #bg-stream { position: fixed; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
+  .fly-word {
+    position: absolute; font-weight: 900; color: rgba(255, 255, 255, 0.24);
+    white-space: nowrap; text-shadow: 0 2px 6px rgba(69, 26, 3, 0.6);
+    will-change: transform;
+  }
+  .fly-word.burst {
+    color: rgba(255, 255, 255, 0.92);
+    text-shadow: 0 0 14px rgba(255, 0, 85, 0.95), 0 0 24px rgba(0, 255, 204, 0.95);
+    z-index: 5;
+  }
+  .fly-word.rainbow-text { animation-name: inherit, rainbowHue; animation-timing-function: linear, linear; animation-iteration-count: 1, infinite; }
+  @keyframes rainbowHue { 0% { filter: hue-rotate(0deg); } 100% { filter: hue-rotate(360deg); } }
+
+  @keyframes flyRight { from { transform: translateX(-100%); } to { transform: translateX(100vw); } }
+  @keyframes flyLeft  { from { transform: translateX(100vw); } to { transform: translateX(-100%); } }
+  @keyframes flyDown  { from { transform: translateY(-100%); } to { transform: translateY(100vh); } }
+  @keyframes flyUp    { from { transform: translateY(100vh); } to { transform: translateY(-100%); } }
+  @keyframes flyDiag1 { from { transform: translate(-100%, -100%) rotate(25deg); } to { transform: translate(100vw, 100vh) rotate(25deg); } }
+  @keyframes flyDiag2 { from { transform: translate(100vw, -100%) rotate(-25deg); } to { transform: translate(-100%, 100vh) rotate(-25deg); } }
+
+  /* 「◯コンボ！！」ポップアップ */
+  #combo-callout {
+    position: fixed; inset: 0;
+    display: flex; justify-content: center; align-items: center;
+    padding-bottom: 135px;
+    pointer-events: none; z-index: 105;
+    opacity: 0; visibility: hidden;
+  }
+  #combo-callout.active {
+    visibility: visible;
+    opacity: 1;
+  }
+  .combo-callout-text {
+    font-size: clamp(1.3rem, 5.5vw, 2.0rem); font-weight: 900; font-style: italic;
+    color: #ffcc00;
+    background: linear-gradient(135deg, rgba(255, 0, 85, 0.95), rgba(255, 136, 0, 0.95));
+    padding: 5px 18px; border-radius: 999px;
+    border: 2px solid #fff;
+    box-shadow: 0 0 24px rgba(255, 204, 0, 0.9), 0 4px 12px rgba(0, 0, 0, 0.85);
+    text-shadow: 0 2px 0 #000, 0 0 10px rgba(255, 255, 255, 0.8);
+    white-space: nowrap;
+  }
+  .combo-pop-anim {
+    animation: comboCalloutAnim 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+  }
+  @keyframes comboCalloutAnim {
+    0%   { transform: translateY(10px) scale(0.4) rotate(-6deg); opacity: 0; }
+    35%  { transform: translateY(0) scale(1.15) rotate(3deg); opacity: 1; }
+    75%  { transform: translateY(0) scale(1) rotate(0deg); opacity: 1; }
+    100% { transform: translateY(-8px) scale(0.95); opacity: 0; }
+  }
+
+  /* 中央ゲーミングカットイン */
+  #gaming-overlay {
+    position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center;
+    padding: 16px; pointer-events: none; z-index: 100;
+    opacity: 0; visibility: hidden;
+  }
+  #gaming-overlay.active {
+    visibility: visible;
+    opacity: 1;
+  }
+  .anim-style-0 { animation: popGaming 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+  .anim-style-1 { animation: spinZoom 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+  .anim-style-2 { animation: slamDown 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards; }
+
+  .gaming-text {
+    font-size: clamp(1.35rem, 6vw, 2.8rem); font-weight: 900; text-align: center;
+    padding: 14px 22px; border-radius: 16px;
+    max-width: 92vw;
+    line-height: 1.3;
+    word-break: keep-all;
+    overflow-wrap: break-word;
+    background: rgba(10, 10, 15, 0.92);
+    border: 3px solid #ff0055;
+    box-shadow: 0 0 30px rgba(255, 0, 255, 0.85), 0 0 60px rgba(0, 255, 255, 0.65);
+    animation: rainbowGlow 0.35s linear infinite;
+  }
+  @keyframes popGaming {
+    0%   { transform: scale(0.4) rotate(-4deg); }
+    50%  { transform: scale(1.12) rotate(2deg); }
+    100% { transform: scale(1) rotate(0deg); }
+  }
+  @keyframes spinZoom {
+    0%   { transform: scale(0.2) rotate(-180deg); }
+    70%  { transform: scale(1.08) rotate(8deg); }
+    100% { transform: scale(1) rotate(0deg); }
+  }
+  @keyframes slamDown {
+    0%   { transform: scale(1.8); }
+    60%  { transform: scale(0.94); }
+    100% { transform: scale(1); }
+  }
+  @keyframes rainbowGlow {
+    0%   { color: #ff0055; border-color: #ff0055; filter: hue-rotate(0deg); }
+    100% { color: #ff0055; border-color: #ff0055; filter: hue-rotate(360deg); }
+  }
+
+  /* ランク昇格バナー通知 */
+  #rankup-toast {
+    position: fixed; top: 18px; left: 50%; transform: translateX(-50%) translateY(-120px);
+    z-index: 120; pointer-events: none;
+    background: linear-gradient(90deg, #18181b, #3f3f46);
+    border: 2.5px solid #fef08a; border-radius: 999px;
+    padding: 10px 22px; font-weight: 900; font-size: 1rem; color: #fef08a;
+    box-shadow: 0 0 28px rgba(250, 204, 21, 0.9), 0 8px 20px rgba(0,0,0,0.8);
+    white-space: nowrap; opacity: 0;
+    transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.3s;
+  }
+  #rankup-toast.show {
+    transform: translateX(-50%) translateY(0);
+    opacity: 1;
+  }
+
+  /* 共通コンテナ */
+  .screen { position: relative; z-index: 10; width: 100%; max-width: 440px; padding: 18px; text-align: center; }
+  .screen.wide { max-width: 680px; }
+  .hidden { display: none !important; }
+
+  /* ホーム画面 */
+  .home-badge {
+    display: inline-block; background: linear-gradient(90deg, #18181b, #3f3f46); color: #facc15;
+    border: 1.5px solid #fef08a;
+    font-weight: 900; font-size: 0.78rem; padding: 4px 12px; border-radius: 999px;
+    margin-bottom: 8px; letter-spacing: 1px; box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+  }
+  .home-title {
+    font-size: clamp(1.9rem, 7.5vw, 2.55rem); font-weight: 900; line-height: 1.15;
+    margin-bottom: 6px; text-shadow: 0 3px 10px rgba(0, 0, 0, 0.75);
+    animation: titleFloat 2.2s ease-in-out infinite;
+  }
+  .home-title span {
+    display: block; font-size: 1.15em;
+    background: linear-gradient(90deg, #ffffff, #fef08a, #ff0055);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 3px 6px rgba(0,0,0,0.75));
+  }
+  @keyframes titleFloat {
+    0%, 100% { transform: translateY(0) scale(1); }
+    50% { transform: translateY(-5px) scale(1.02); }
+  }
+  .home-sub { color: #fef9c3; font-size: 0.85rem; font-weight: 800; margin-bottom: 12px; text-shadow: 0 2px 6px rgba(0,0,0,0.7); }
+
+  /* 階級（累計PT基準）＆ 所持PTカード */
+  .rank-card {
+    background: rgba(18, 18, 26, 0.92); backdrop-filter: blur(6px);
+    border: 2.5px solid #facc15; border-radius: 16px; padding: 13px 15px; margin-bottom: 10px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.65); text-align: left;
+  }
+  .rank-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; }
+  .rank-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 12px; border-radius: 999px; font-weight: 900; font-size: 0.92rem;
+    letter-spacing: 0.5px; border: 1.5px solid rgba(255,255,255,0.65);
+    box-shadow: 0 0 14px rgba(255,255,255,0.25);
+  }
+  .rank-bronze   { background: linear-gradient(135deg, #78350f, #d97706); color: #fef3c7; }
+  .rank-silver   { background: linear-gradient(135deg, #475569, #cbd5e1); color: #0f172a; }
+  .rank-gold     { background: linear-gradient(135deg, #b45309, #fde047); color: #451a03; box-shadow: 0 0 18px rgba(250, 204, 21, 0.7); }
+  .rank-platinum { background: linear-gradient(135deg, #0e7490, #67e8f9); color: #083344; box-shadow: 0 0 18px rgba(34, 211, 238, 0.75); }
+  .rank-diamond  { background: linear-gradient(135deg, #6d28d9, #f472b6); color: #fff; box-shadow: 0 0 22px rgba(244, 114, 182, 0.85); }
+  .rank-legend   { background: linear-gradient(90deg, #ff0055, #ffcc00, #00ffcc); color: #000; animation: rainbowGlow 1.5s linear infinite; }
+
+  .pt-dual-box { display: flex; gap: 12px; text-align: right; }
+  .pt-col-label { font-size: 0.64rem; color: #fde047; font-weight: 800; display: block; }
+  .pt-col-val { font-size: 1.05rem; font-weight: 900; color: #00ffcc; text-shadow: 0 0 8px rgba(0,255,204,0.35); }
+  .pt-col-val.cum { color: #fde047; text-shadow: none; }
+
+  .rank-bar-bg { width: 100%; height: 8px; background: #27272a; border-radius: 999px; overflow: hidden; margin-bottom: 5px; border: 1px solid #52525b; }
+  .rank-bar-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #facc15, #00ffcc); transition: width 0.35s ease-out; }
+  .rank-next-text { font-size: 0.7rem; color: #cbd5e1; font-weight: 700; display: flex; justify-content: space-between; }
+
+  .stats-box {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    background: rgba(20, 20, 28, 0.88); backdrop-filter: blur(6px);
+    border: 2px solid #facc15; border-radius: 14px; padding: 10px; margin-bottom: 14px;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.55);
+  }
+  .stat-item { display: flex; flex-direction: column; gap: 2px; }
+  .stat-label { font-size: 0.66rem; color: #fde047; font-weight: 800; letter-spacing: 0.4px; }
+  .stat-val { font-size: 1.1rem; font-weight: 900; color: #00ffcc; }
+  .stat-val.pink { color: #ff0055; }
+  .stat-val.gold { color: #facc15; }
+
+  .mode-buttons { display: flex; flex-direction: column; gap: 10px; }
+  .start-btn {
+    width: 100%; padding: 13px 16px; font-size: 1.08rem; font-weight: 900; letter-spacing: 0.8px;
+    color: #000; background: linear-gradient(90deg, #00ffcc, #00ccff);
+    border: 2px solid #fff; border-radius: 15px; cursor: pointer;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+    animation: pulseStart 1.6s infinite;
+  }
+  .start-btn.gacha-mode {
+    color: #fff;
+    background: linear-gradient(90deg, #f59e0b, #ec4899, #8b5cf6);
+    border-color: #fef08a;
+    animation: none;
+  }
+  .start-btn.read-mode {
+    color: #fff;
+    background: linear-gradient(90deg, #ff0055, #a855f7);
+    animation: none;
+  }
+  .start-btn.geo-mode {
+    color: #fef08a;
+    background: linear-gradient(90deg, #18181b, #27272a);
+    border-color: #facc15;
+    animation: none;
+  }
+  .start-btn small { display: block; font-size: 0.74rem; font-weight: 700; opacity: 0.94; margin-top: 2px; }
+  .start-btn:active { transform: scale(0.96); }
+  @keyframes pulseStart {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.02); }
+  }
+
+  /* 共通トップナビ＆ミニ階級ピル */
+  .top-nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 8px; }
+  .home-mini-btn {
+    background: rgba(24, 24, 32, 0.9); color: #fef08a; border: 1.5px solid #facc15;
+    border-radius: 8px; padding: 6px 12px; font-size: 0.8rem; font-weight: 800; cursor: pointer;
+  }
+  .home-mini-btn:active { transform: scale(0.94); }
+  .mini-rank-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(18, 18, 26, 0.92); border: 1.5px solid #facc15;
+    border-radius: 999px; padding: 4px 11px; font-size: 0.75rem; font-weight: 900; color: #fef08a;
+  }
+  .mini-rank-pill span.pt { color: #00ffcc; }
+
+  /* =========================================================
+     英単語ガチャ画面UI
+     ========================================================= */
+  .gacha-title { font-weight: 900; color: #fef08a; font-size: 1.05rem; text-shadow: 0 2px 6px #000; }
+  .gacha-machine-box {
+    background: radial-gradient(circle at top, #2e1065 0%, #18181b 100%);
+    border: 2.5px solid #facc15; border-radius: 18px; padding: 18px 14px; margin-bottom: 12px;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.75);
+  }
+  .gacha-pool-info { font-size: 0.78rem; color: #fde047; font-weight: 800; margin-bottom: 10px; }
+
+  .gacha-stage {
+    min-height: 155px; display: flex; flex-direction: column; justify-content: center; align-items: center;
+    background: rgba(10, 10, 16, 0.85); border: 2px dashed #a855f7; border-radius: 14px;
+    padding: 16px; margin-bottom: 14px; position: relative; overflow: hidden;
+  }
+  .gacha-capsule {
+    font-size: 3.6rem; animation: capsuleBounce 1.4s ease-in-out infinite;
+  }
+  @keyframes capsuleBounce {
+    0%, 100% { transform: translateY(0) rotate(-4deg); }
+    50% { transform: translateY(-8px) rotate(4deg); }
+  }
+  .gacha-result-card {
+    width: 100%; padding: 14px; border-radius: 12px;
+    background: linear-gradient(135deg, rgba(30, 27, 75, 0.95), rgba(88, 28, 135, 0.95));
+    border: 2px solid #00ffcc; box-shadow: 0 0 25px rgba(0, 255, 204, 0.55);
+    animation: popGaming 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+  }
+  .gacha-rarity {
+    display: inline-block; font-size: 0.72rem; font-weight: 900; padding: 2px 10px;
+    border-radius: 999px; margin-bottom: 6px; letter-spacing: 1px;
+  }
+  .rar-SR  { background: linear-gradient(90deg, #facc15, #f97316); color: #000; }
+  .rar-SSR { background: linear-gradient(90deg, #ff0055, #00ffcc); color: #fff; animation: rainbowGlow 0.6s linear infinite; }
+  .rar-R   { background: #38bdf8; color: #082f49; }
+
+  .gacha-word-en { font-size: 1.9rem; font-weight: 900; color: #fff; letter-spacing: 0.5px; }
+  .gacha-word-ja { font-size: 1.15rem; font-weight: 800; color: #00ffcc; margin-top: 2px; }
+  .gacha-word-note { font-size: 0.74rem; color: #fde047; font-weight: 800; margin-top: 6px; }
+
+  .gacha-pull-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .gacha-pull-btn {
+    padding: 14px 10px; border-radius: 13px; border: 2px solid #fff;
+    font-size: 0.95rem; font-weight: 900; cursor: pointer; color: #000;
+    background: linear-gradient(90deg, #fde047, #f59e0b);
+    box-shadow: 0 4px 16px rgba(245, 158, 11, 0.55);
+    transition: transform 0.08s;
+  }
+  .gacha-pull-btn.multi {
+    background: linear-gradient(90deg, #00ffcc, #ec4899);
+    color: #fff; text-shadow: 0 1px 4px #000;
+  }
+  .gacha-pull-btn:active { transform: scale(0.95); }
+  .gacha-pull-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .gacha-pull-btn small { display: block; font-size: 0.72rem; font-weight: 800; margin-top: 2px; }
+
+  .gacha-feedback {
+    min-height: 24px; font-size: 0.8rem; font-weight: 800; color: #ff80aa; margin-top: 8px;
+  }
+
+  .dex-box {
+    background: rgba(18, 18, 26, 0.94); border: 1.5px solid #facc15; border-radius: 14px;
+    padding: 10px 12px; text-align: left; max-height: 195px; overflow-y: auto;
+  }
+  .dex-title { font-size: 0.76rem; font-weight: 900; color: #fde047; margin-bottom: 8px; display: flex; justify-content: space-between; }
+  .dex-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .dex-item {
+    background: rgba(34, 34, 46, 0.95); border: 1px solid #52525b; border-radius: 8px;
+    padding: 6px 8px; font-size: 0.78rem;
+  }
+  .dex-item.unlocked { border-color: #00ffcc; }
+  .dex-item.locked { opacity: 0.45; }
+  .dex-item b { color: #fff; display: block; }
+  .dex-item span { color: #00ffcc; font-size: 0.72rem; }
+
+  /* 英単語プレイ画面UI */
+  .header { display: flex; justify-content: space-between; align-items: center; font-weight: 900; font-size: 1.2rem; margin-bottom: 12px; text-shadow: 0 2px 6px #000; }
+  .combo { color: #ff0055; transition: transform 0.1s, font-size 0.2s; background: rgba(0,0,0,0.55); padding: 4px 10px; border-radius: 8px; }
+  .combo.hot { color: #ffcc00; text-shadow: 0 0 12px #ff0055; font-size: 1.4rem; }
+  .combo.fever { animation: rainbowGlow 0.4s linear infinite; font-size: 1.6rem; }
+  .score { color: #00ffcc; background: rgba(0,0,0,0.55); padding: 4px 10px; border-radius: 8px; }
+
+  .timer-bg { width: 100%; height: 10px; background: rgba(0,0,0,0.65); border: 1px solid #facc15; border-radius: 5px; overflow: hidden; margin-bottom: 24px; }
+  .timer-bar { height: 100%; width: 100%; background: linear-gradient(90deg, #ff0055, #ffffff); transition: width 0.05s linear; }
+
+  .card {
+    background: rgba(22, 22, 30, 0.92); backdrop-filter: blur(6px); border: 2.5px solid #facc15;
+    border-radius: 16px; padding: 40px 20px; margin-bottom: 24px; box-shadow: 0 10px 28px rgba(0,0,0,0.75);
+    transition: border-color 0.3s, box-shadow 0.3s;
+  }
+  body.tier-1 .card { border-color: #a855f7; box-shadow: 0 0 25px rgba(168, 85, 247, 0.55); }
+  body.tier-2 .card { border-color: #00ffcc; box-shadow: 0 0 35px rgba(0, 255, 204, 0.7); }
+  body.tier-3 .card { border-color: #ff0055; animation: rainbowGlow 0.5s linear infinite; box-shadow: 0 0 45px rgba(255, 0, 85, 0.85); }
+
+  .word { font-size: 2.5rem; font-weight: 900; letter-spacing: 1px; }
+  .options { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .options button { background: rgba(28, 28, 36, 0.95); color: #fff; border: 2px solid #facc15; border-radius: 12px; padding: 18px 10px; font-size: 1.1rem; font-weight: 700; cursor: pointer; transition: transform 0.08s, background 0.1s; box-shadow: 0 4px 12px rgba(0,0,0,0.45); }
+  .options button:active { transform: scale(0.94); }
+  .correct { background: #00cc88 !important; border-color: #00ffcc !important; color: #000 !important; }
+  .wrong { background: #ff0055 !important; border-color: #ff5588 !important; }
+
+  /* 音読暗記モードUI */
+  .read-header-title { font-weight: 900; color: #fef08a; font-size: 1.0rem; letter-spacing: 0.5px; text-shadow: 0 2px 6px #000; }
+  .read-status {
+    font-size: 0.82rem; font-weight: 700; padding: 6px 12px; border-radius: 8px;
+    background: rgba(24, 24, 34, 0.92); border: 1.5px solid #facc15; color: #e2e8f0; margin-bottom: 12px;
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .read-status.listening { border-color: #00ffcc; color: #00ffcc; box-shadow: 0 0 12px rgba(0, 255, 204, 0.35); }
+  .read-status.error { border-color: #ff0055; color: #ff6699; }
+
+  .read-input-box { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+  .read-textarea {
+    width: 100%; height: 84px; padding: 10px 12px; border-radius: 12px;
+    background: rgba(22, 22, 30, 0.95); color: #fff; border: 1.5px solid #facc15;
+    font-size: 0.95rem; line-height: 1.5; resize: vertical; user-select: text;
+  }
+  .read-textarea:focus { outline: none; border-color: #00ffcc; }
+
+  .read-controls {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 14px;
+  }
+  .ctrl-btn {
+    padding: 10px 4px; border-radius: 10px; border: 1.5px solid #facc15;
+    background: rgba(30, 30, 40, 0.95); color: #fff; font-size: 0.78rem; font-weight: 800;
+    cursor: pointer; transition: transform 0.08s, background 0.15s, border-color 0.15s;
+  }
+  .ctrl-btn:active { transform: scale(0.95); }
+  .ctrl-btn.primary { background: #00cc88; border-color: #00ffcc; color: #000; }
+  .ctrl-btn.stop { background: #ff0055; border-color: #ff5588; color: #fff; }
+  .ctrl-btn.active-toggle { background: #a855f7; border-color: #d8b4fe; color: #fff; }
+  .ctrl-btn.sim-btn { background: #1e293b; border-color: #38bdf8; color: #38bdf8; }
+  .ctrl-btn.sim-btn.running { background: #0284c7; border-color: #7dd3fc; color: #fff; }
+
+  .read-stage {
+    background: rgba(20, 20, 28, 0.94); border: 2px solid #facc15; border-radius: 16px;
+    padding: 20px 18px; min-height: 180px; max-height: 46vh; overflow-y: auto;
+    text-align: left; font-size: 1.35rem; line-height: 2.1; letter-spacing: 0.03em;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7);
+  }
+  .token {
+    display: inline-block; padding: 1px 3px; margin: 0 1px; border-radius: 6px;
+    cursor: pointer; transition: color 0.2s ease, background-color 0.2s ease, transform 0.2s ease, filter 0.2s ease, opacity 0.2s ease;
+  }
+  .token.done { color: #9ca3af; filter: none; opacity: 0.85; }
+  .token.just-done { background-color: rgba(0, 255, 204, 0.22); color: #00ffcc; }
+  .token.now {
+    background-color: rgba(0, 255, 204, 0.26); color: #ffffff;
+    box-shadow: 0 0 0 1.5px #00ffcc; transform: scale(1.06); font-weight: 800; filter: none; opacity: 1;
+  }
+  .token.todo { color: #f3f4f6; }
+  .read-stage.hide-mode .token.todo { filter: blur(5.5px); opacity: 0.45; }
+  .read-stage.hide-mode .token.todo.peek { filter: none !important; opacity: 1 !important; background-color: rgba(168, 85, 247, 0.35); }
+  .read-hint { margin-top: 10px; font-size: 0.75rem; color: #fef9c3; text-align: center; line-height: 1.4; text-shadow: 0 1px 4px #000; }
+
+  /* 幾何証明モードUI */
+  .geo-title { font-weight: 900; color: #fef08a; font-size: 1.0rem; letter-spacing: 0.5px; text-shadow: 0 2px 6px #000; }
+  .geo-stage-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+  .geo-tab {
+    flex: 1; padding: 7px 6px; border-radius: 8px; border: 1.5px solid #facc15;
+    background: rgba(24, 24, 34, 0.92); color: #cbd5e1; font-size: 0.76rem; font-weight: 800; cursor: pointer;
+  }
+  .geo-tab.active { border-color: #fff; color: #000; background: #facc15; }
+  .geo-tab.cleared { border-color: #00ffcc; color: #00ffcc; }
+
+  .geo-problem-box {
+    background: rgba(20, 20, 30, 0.95); border: 1.5px solid #facc15; border-radius: 12px;
+    padding: 10px 12px; margin-bottom: 10px; text-align: left; font-size: 0.84rem; line-height: 1.45;
+  }
+  .geo-problem-box .given { color: #e2e8f0; }
+  .geo-problem-box .goal { color: #facc15; font-weight: 900; margin-top: 3px; }
+
+  .geo-canvas-wrap {
+    position: relative; background: radial-gradient(circle at center, #181a24 0%, #0e0f15 100%);
+    border: 2px solid #facc15; border-radius: 16px; margin-bottom: 10px; overflow: hidden;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.75);
+  }
+  #geo-svg { width: 100%; height: 245px; display: block; touch-action: manipulation; }
+
+  .geo-edge { stroke: #94a3b8; stroke-width: 4; stroke-linecap: round; cursor: pointer; transition: stroke 0.15s, stroke-width 0.15s; }
+  .geo-edge:hover { stroke: #fff; stroke-width: 6; }
+  .geo-edge.selected { stroke: #00ffcc !important; stroke-width: 7 !important; filter: drop-shadow(0 0 8px #00ffcc); }
+  .geo-edge.aux-line { stroke: #f59e0b; stroke-width: 3.5; stroke-dasharray: 6 4; animation: drawAux 0.4s ease-out; }
+  @keyframes drawAux { from { stroke-dashoffset: 60; opacity: 0.2; } to { stroke-dashoffset: 0; opacity: 1; } }
+
+  .geo-angle-hit { fill: rgba(255, 255, 255, 0.04); stroke: rgba(148, 163, 184, 0.35); stroke-width: 1.5; cursor: pointer; transition: fill 0.15s, stroke 0.15s; }
+  .geo-angle-hit:hover { fill: rgba(255, 204, 0, 0.22); stroke: #ffcc00; }
+  .geo-angle-hit.selected { fill: rgba(255, 0, 85, 0.48) !important; stroke: #ff0055 !important; stroke-width: 3 !important; filter: drop-shadow(0 0 8px #ff0055); }
+
+  .geo-vertex { fill: #fff; stroke: #0d0d12; stroke-width: 2; cursor: pointer; transition: r 0.15s, fill 0.15s; }
+  .geo-vertex:hover { r: 8; fill: #ffcc00; }
+  .geo-vertex.selected { r: 9; fill: #ff8800; stroke: #fff; filter: drop-shadow(0 0 8px #ff8800); }
+  .geo-label { fill: #f8fafc; font-size: 14px; font-weight: 900; pointer-events: none; text-shadow: 0 2px 4px #000; }
+
+  .fx-vertical-spark { stroke: #ff0055; stroke-width: 4; fill: none; animation: fxBeam 0.75s ease-out forwards; }
+  .fx-iso-sym { stroke: #00ffcc; stroke-width: 3; stroke-dasharray: 5 5; fill: none; animation: fxSym 0.85s ease-out forwards; }
+  .fx-tri-fill { fill: rgba(255, 204, 0, 0.45); stroke: #ffcc00; stroke-width: 4; animation: fxTriPulse 0.85s ease-out forwards; }
+  .fx-congruent-a { fill: rgba(0, 255, 204, 0.4); stroke: #00ffcc; stroke-width: 4; animation: fxCongruent 0.9s ease-out forwards; }
+  .fx-congruent-b { fill: rgba(255, 0, 85, 0.4); stroke: #ff0055; stroke-width: 4; animation: fxCongruent 0.9s ease-out forwards; }
+  .fx-aux-spark { stroke: #facc15; stroke-width: 5; stroke-dasharray: 8 5; fill: none; animation: fxBeam 1.1s ease-out forwards; }
+  .fx-ring { fill: none; stroke: #fff; stroke-width: 3; animation: fxRingOut 0.65s ease-out forwards; }
+
+  @keyframes fxBeam {
+    0% { stroke-width: 12; opacity: 1; filter: drop-shadow(0 0 12px #ff0055); }
+    100% { stroke-width: 1; opacity: 0; }
+  }
+  @keyframes fxSym {
+    0% { opacity: 1; transform: scale(0.95); }
+    50% { opacity: 1; transform: scale(1.04); filter: drop-shadow(0 0 14px #00ffcc); }
+    100% { opacity: 0; transform: scale(1); }
+  }
+  @keyframes fxTriPulse {
+    0% { opacity: 0.95; transform: scale(0.92); transform-origin: center; }
+    50% { opacity: 0.85; transform: scale(1.05); transform-origin: center; }
+    100% { opacity: 0; transform: scale(1); transform-origin: center; }
+  }
+  @keyframes fxCongruent {
+    0% { opacity: 1; }
+    40% { opacity: 0.9; filter: drop-shadow(0 0 18px #fff); }
+    100% { opacity: 0; }
+  }
+  @keyframes fxRingOut {
+    0% { r: 6; opacity: 1; stroke-width: 5; }
+    100% { r: 58; opacity: 0; stroke-width: 1; }
+  }
+
+  .geo-toolbar {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    background: rgba(24, 24, 34, 0.94); border: 1.5px solid #facc15; border-radius: 10px;
+    padding: 6px 10px; margin-bottom: 10px; font-size: 0.78rem;
+  }
+  .geo-sel-list { color: #00ffcc; font-weight: 800; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .geo-mini-actions { display: flex; gap: 5px; flex-shrink: 0; }
+  .geo-aux-btn {
+    background: #292524; border: 1.5px solid #f59e0b; color: #fbbf24;
+    border-radius: 7px; padding: 4px 8px; font-size: 0.74rem; font-weight: 800; cursor: pointer;
+  }
+  .geo-aux-btn.active { background: #f59e0b; color: #000; }
+  .geo-clear-btn {
+    background: #27272a; border: 1px solid #888; color: #eee;
+    border-radius: 7px; padding: 4px 8px; font-size: 0.74rem; font-weight: 800; cursor: pointer;
+  }
+
+  .theorem-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 10px; }
+  .theorem-btn {
+    background: rgba(28, 28, 38, 0.95); border: 1.5px solid #facc15; border-radius: 10px;
+    padding: 9px 8px; color: #fff; text-align: left; cursor: pointer; transition: transform 0.08s, border-color 0.15s;
+  }
+  .theorem-btn:hover { border-color: #fff; }
+  .theorem-btn:active { transform: scale(0.95); }
+  .theorem-btn .th-name { font-size: 0.82rem; font-weight: 900; color: #facc15; display: block; }
+  .theorem-btn .th-req { font-size: 0.68rem; color: #cbd5e1; display: block; margin-top: 2px; }
+
+  .geo-feedback {
+    min-height: 28px; font-size: 0.8rem; font-weight: 800; padding: 5px 10px; border-radius: 8px;
+    margin-bottom: 8px; background: rgba(20, 20, 28, 0.92); color: #e2e8f0; border: 1px solid #444;
+  }
+  .geo-feedback.err { background: rgba(180, 10, 60, 0.9); border: 1.5px solid #ff80aa; color: #fff; }
+  .geo-feedback.ok { background: rgba(6, 95, 70, 0.92); border: 1.5px solid #00ffcc; color: #00ffcc; }
+
+  .proof-log {
+    background: rgba(18, 18, 26, 0.95); border: 1.5px solid #facc15; border-radius: 10px;
+    padding: 8px 10px; max-height: 110px; overflow-y: auto; text-align: left; font-size: 0.78rem;
+  }
+  .proof-log-title { font-size: 0.7rem; color: #fde047; font-weight: 800; margin-bottom: 4px; }
+  .proof-step { padding: 3px 0; border-bottom: 1px dashed #2e2e3a; color: #e2e8f0; }
+  .proof-step span.tag { color: #facc15; font-weight: 800; margin-right: 4px; }
+
+  @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
+  @keyframes pop { 0% { transform: scale(1); } 50% { transform: scale(1.12); } 100% { transform: scale(1); } }
+  @keyframes impact { 0% { transform: scale(1) rotate(0deg); } 30% { transform: scale(1.16) rotate(-2deg); } 60% { transform: scale(0.96) rotate(2deg); } 100% { transform: scale(1) rotate(0deg); } }
+  .anim-shake { animation: shake 0.25s; }
+  .anim-pop { animation: pop 0.2s; }
+  .anim-impact { animation: impact 0.28s; }
+</style>
+</head>
+<body>
+
+<div id="gold-sheen"></div>
+<div id="flash-layer"></div>
+<div id="speed-lines"></div>
+<div id="bg-stream"></div>
+
+<!-- ランクアップ通知トースト -->
+<div id="rankup-toast"></div>
+
+<!-- 「◯コンボ！！」専用オーバーレイ -->
+<div id="combo-callout">
+  <div class="combo-callout-text" id="combo-callout-text"></div>
+</div>
+
+<!-- 中央ゲーミングカットイン -->
+<div id="gaming-overlay">
+  <div class="gaming-text" id="gaming-text"></div>
+</div>
+
+<!-- ホーム画面 -->
+<div class="screen" id="home-screen">
+  <div class="home-badge">HYPER DOPAMINE STUDY</div>
+  <h1 class="home-title">脳汁ドバドバ<span>暗記プロトタイプ</span></h1>
+  <p class="home-sub">累計PTで階級昇格＆PT消費で新単語ガチャ！</p>
+
+  <!-- 階級（累計PT基準）＆ 所持PT表示カード -->
+  <div class="rank-card">
+    <div class="rank-top">
+      <div class="rank-badge rank-bronze" id="home-rank-badge">🥉 ブロンズ</div>
+      <div class="pt-dual-box">
+        <div>
+          <span class="pt-col-label">所持PT（ガチャ用）</span>
+          <span class="pt-col-val" id="home-current-pt">0 PT</span>
+        </div>
+        <div>
+          <span class="pt-col-label">累計PT（階級基準）</span>
+          <span class="pt-col-val cum" id="home-cumulative-pt">0 PT</span>
+        </div>
+      </div>
+    </div>
+    <div class="rank-bar-bg">
+      <div class="rank-bar-fill" id="home-rank-fill"></div>
+    </div>
+    <div class="rank-next-text">
+      <span id="home-rank-tier-desc">階級 1 / 6</span>
+      <span id="home-rank-next">次の階級まであと 500 PT</span>
+    </div>
+  </div>
+
+  <div class="stats-box">
+    <div class="stat-item">
+      <span class="stat-label">収録単語数</span>
+      <span class="stat-val gold" id="home-word-count">10 語</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-label">VOCAB BEST</span>
+      <span class="stat-val" id="best-score">0 PT</span>
+    </div>
+    <div class="stat-item">
+      <span class="stat-label">MAX COMBO</span>
+      <span class="stat-val pink" id="best-combo">0</span>
+    </div>
+  </div>
+
+  <div class="mode-buttons">
+    <button class="start-btn" id="start-vocab-btn">
+      ⚡ 英単語フラッシュ暗記
+      <small>解放済み単語が出題！コンボでPT稼ぎ</small>
+    </button>
+    <button class="start-btn gacha-mode" id="start-gacha-btn">
+      🎰 英単語ガチャ（300 PT〜）
+      <small>PT消費で新単語を解放＆単語モードに即追加！</small>
+    </button>
+    <button class="start-btn read-mode" id="start-read-btn">
+      🎙️ 日本語 音読暗記モード
+      <small>音読進行＆完走ボーナスポイント獲得</small>
+    </button>
+    <button class="start-btn geo-mode" id="start-geo-btn">
+      📐 幾何証明モード（定理エフェクト）
+      <small>定理発動＆証明クリアで大量ポイント獲得</small>
+    </button>
+  </div>
+</div>
+
+<!-- 0. 英単語ガチャ画面 -->
+<div class="screen hidden" id="gacha-screen">
+  <div class="top-nav">
+    <button class="home-mini-btn" id="back-home-gacha">◀ HOME</button>
+    <div class="mini-rank-pill" id="pill-gacha">🥉 ブロンズ <span class="pt">所持 0 PT</span></div>
+  </div>
+
+  <div class="gacha-machine-box">
+    <div class="gacha-title">🎰 HYPER 英単語ガチャ</div>
+    <div class="gacha-pool-info" id="gacha-pool-info">解放済みガチャ単語: 0 / 20 語</div>
+
+    <div class="gacha-stage" id="gacha-stage">
+      <div class="gacha-capsule">💊</div>
+      <div style="font-size:0.82rem; color:#cbd5e1; font-weight:800; margin-top:6px;">
+        PTを消費して新しい英単語を引き当てよう！<br>引いた単語は自動的に英単語モードに追加されます
+      </div>
+    </div>
+
+    <div class="gacha-pull-row">
+      <button class="gacha-pull-btn" id="pull-1-btn">
+        ⚡ 1回ガチャ
+        <small>消費: 300 PT</small>
+      </button>
+      <button class="gacha-pull-btn multi" id="pull-3-btn">
+        🔥 3連ガチャ
+        <small>消費: 800 PT（100PTお得）</small>
+      </button>
+    </div>
+    <div class="gacha-feedback" id="gacha-feedback"></div>
+  </div>
+
+  <div class="dex-box">
+    <div class="dex-title">
+      <span>📖 ガチャ限定・追加単語図鑑</span>
+      <span id="dex-progress">0 / 20</span>
+    </div>
+    <div class="dex-grid" id="dex-grid"></div>
+  </div>
+</div>
+
+<!-- 1. 英単語プレイ画面 -->
+<div class="screen hidden" id="game-screen">
+  <div class="top-nav">
+    <button class="home-mini-btn" id="back-home-vocab">◀ HOME</button>
+    <div class="mini-rank-pill" id="pill-vocab">🥉 ブロンズ <span class="pt">所持 0 PT</span></div>
+  </div>
+  <div class="header">
+    <div class="combo" id="combo">0 COMBO</div>
+    <div class="score" id="score">0 PT</div>
+  </div>
+  <div class="timer-bg"><div class="timer-bar" id="timer"></div></div>
+  <div class="card" id="card"><div class="word" id="word">READY?</div></div>
+  <div class="options" id="options"></div>
+</div>
+
+<!-- 2. 音読暗記画面 -->
+<div class="screen wide hidden" id="read-screen">
+  <div class="top-nav">
+    <button class="home-mini-btn" id="back-home-read">◀ HOME</button>
+    <span class="read-header-title">🎙️ 音読暗記ステージ</span>
+    <div class="mini-rank-pill" id="pill-read">🥉 ブロンズ <span class="pt">所持 0 PT</span></div>
+  </div>
+
+  <div class="read-status" id="read-status">
+    <span id="read-status-text">待機中：文章をセットして開始</span>
+    <span id="read-progress">0 / 0</span>
+  </div>
+
+  <div class="read-input-box">
+    <textarea class="read-textarea" id="read-input" placeholder="ここに覚えたい日本語の文章を貼り付けてください...">人は何かを思い出すとき、ただ静かに眺めるよりも声に出して反復するほうが記憶に定着しやすい。視線の迷子を防ぎながら、自分のペースで最後まで読み切ろう。</textarea>
+    <button class="ctrl-btn primary" id="set-text-btn">文章をセット</button>
+  </div>
+
+  <div class="read-controls">
+    <button class="ctrl-btn primary" id="rec-start-btn">▶ 開始</button>
+    <button class="ctrl-btn" id="rec-stop-btn">■ 停止</button>
+    <button class="ctrl-btn" id="rec-reset-btn">↺ リセット</button>
+    <button class="ctrl-btn" id="hide-toggle-btn">ぼかし: OFF</button>
+    <button class="ctrl-btn sim-btn" id="sim-toggle-btn">🤖 疑似音読</button>
+  </div>
+
+  <div class="read-stage" id="read-stage"></div>
+  <div class="read-hint">💡 マイク不可環境では「🤖 疑似音読」で音声追跡テスト可能／単語タップで位置ジャンプ</div>
+</div>
+
+<!-- 3. 幾何証明画面 -->
+<div class="screen wide hidden" id="geo-screen">
+  <div class="top-nav">
+    <button class="home-mini-btn" id="back-home-geo">◀ HOME</button>
+    <div class="mini-rank-pill" id="pill-geo">🥉 ブロンズ <span class="pt">所持 0 PT</span></div>
+    <button class="home-mini-btn" id="geo-reset-btn">↺ やり直し</button>
+  </div>
+
+  <div class="geo-stage-tabs" id="geo-tabs"></div>
+
+  <div class="geo-problem-box">
+    <div class="given" id="geo-given"></div>
+    <div class="goal" id="geo-goal"></div>
+  </div>
+
+  <div class="geo-canvas-wrap" id="geo-canvas-wrap">
+    <svg id="geo-svg" viewBox="0 0 400 245"></svg>
+  </div>
+
+  <div class="geo-toolbar">
+    <div class="geo-sel-list" id="geo-sel-text">選択中: なし（図形の辺や角をタップ）</div>
+    <div class="geo-mini-actions">
+      <button class="geo-aux-btn" id="geo-aux-btn">✏️ 補助線: OFF</button>
+      <button class="geo-clear-btn" id="geo-clear-sel">解除</button>
+    </div>
+  </div>
+
+  <div class="geo-feedback" id="geo-feedback">図形上の「辺」や「角」をタップして下の定理を発動しよう！</div>
+
+  <div class="theorem-grid">
+    <button class="theorem-btn" data-th="vertical">
+      <span class="th-name">⚔️ 対頂角は等しい</span>
+      <span class="th-req">選択: 向かい合う 2つの角</span>
+    </button>
+    <button class="theorem-btn" data-th="isosceles">
+      <span class="th-name">⚖️ 二等辺三角形の底角</span>
+      <span class="th-req">選択: 等しい2辺 + 2つの底角</span>
+    </button>
+    <button class="theorem-btn" data-th="triangleSum">
+      <span class="th-name">🔺 三角形の内角の和</span>
+      <span class="th-req">選択: 同じ三角形の 3つの角</span>
+    </button>
+    <button class="theorem-btn" data-th="sas">
+      <span class="th-name">⚡ 2辺とその間の角が等しい</span>
+      <span class="th-req">選択: 対応する 4辺 + 2角</span>
+    </button>
+  </div>
+
+  <div class="proof-log">
+    <div class="proof-log-title">📜 成立した証明ステップ（仮定＆導出した事実）</div>
+    <div id="proof-steps-list"></div>
+  </div>
+</div>
+
+<script>
+  /* =========================================================
+     英単語マスターデータ（初期10語 ＋ ガチャ排出20語）
+     ========================================================= */
+  const BASE_WORDS = [
+    { en: "abandon", ja: "見捨てる" }, { en: "absorb", ja: "吸収する" },
+    { en: "abstract", ja: "抽象的な" }, { en: "accurate", ja: "正確な" },
+    { en: "achieve", ja: "達成する" }, { en: "adapt", ja: "適応する" },
+    { en: "adequate", ja: "十分な" }, { en: "affect", ja: "影響を与える" },
+    { en: "alter", ja: "変える" }, { en: "analyze", ja: "分析する" }
+  ];
+
+  const GACHA_POOL = [
+    { en: "anticipate", ja: "予期する", rarity: "R" },
+    { en: "apparent", ja: "明らかな", rarity: "R" },
+    { en: "appreciate", ja: "感謝する・理解する", rarity: "R" },
+    { en: "appropriate", ja: "適切な", rarity: "R" },
+    { en: "crucial", ja: "極めて重要な", rarity: "R" },
+    { en: "demonstrate", ja: "実証する", rarity: "R" },
+    { en: "derive", ja: "由来する・引き出す", rarity: "R" },
+    { en: "diminish", ja: "減少する", rarity: "R" },
+    { en: "distinguish", ja: "区別する", rarity: "R" },
+    { en: "elaborate", ja: "精巧な・詳しく述べる", rarity: "SR" },
+    { en: "emerge", ja: "現れる", rarity: "R" },
+    { en: "emphasize", ja: "強調する", rarity: "R" },
+    { en: "encounter", ja: "遭遇する", rarity: "SR" },
+    { en: "enhance", ja: "高める・強化する", rarity: "SR" },
+    { en: "inevitable", ja: "避けられない", rarity: "SR" },
+    { en: "persistent", ja: "粘り強い", rarity: "SR" },
+    { en: "phenomenon", ja: "現象", rarity: "SSR" },
+    { en: "profound", ja: "深い・難解な", rarity: "SSR" },
+    { en: "sophisticated", ja: "洗練された", rarity: "SSR" },
+    { en: "ubiquitous", ja: "至る所にある", rarity: "SSR" }
+  ];
+
+  let words = [...BASE_WORDS];
+
+  /* =========================================================
+     ポイント＆階級システム（累計PTで階級判定・所持PTでガチャ消費）
+     ========================================================= */
+  const STORAGE_KEY = 'dopamine_study_save_v2';
+
+  const RANKS = [
+    { name: 'ブロンズ',     icon: '🥉', min: 0,     cls: 'rank-bronze' },
+    { name: 'シルバー',     icon: '🥈', min: 500,   cls: 'rank-silver' },
+    { name: 'ゴールド',     icon: '🥇', min: 1500,  cls: 'rank-gold' },
+    { name: 'プラチナ',     icon: '💠', min: 3500,  cls: 'rank-platinum' },
+    { name: 'ダイヤモンド', icon: '💎', min: 7000,  cls: 'rank-diamond' },
+    { name: 'レジェンド',   icon: '👑', min: 12000, cls: 'rank-legend' }
+  ];
+
+  let saveData = {
+    currentPoints: 0,      // 所持PT（ガチャで消費すると減る）
+    cumulativePoints: 0,   // 累計PT（減らない・階級判定の基準）
+    bestScore: 0,
+    bestCombo: 0,
+    clearedGeoStages: [],
+    unlockedGachaWords: [] // ガチャで引いた英単語文字列リスト
+  };
+
+  function rebuildActiveWords() {
+    const unlockedSet = new Set(saveData.unlockedGachaWords);
+    const extra = GACHA_POOL.filter(item => unlockedSet.has(item.en)).map(item => ({
+      en: item.en,
+      ja: item.ja
+    }));
+    words = [...BASE_WORDS, ...extra];
+  }
+
+  function loadSaveData() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('dopamine_study_save_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        // 旧セーブデータ互換対応
+        const legacyTotal = Number(parsed.totalPoints) || 0;
+        saveData.currentPoints = parsed.currentPoints !== undefined ? (Number(parsed.currentPoints) || 0) : legacyTotal;
+        saveData.cumulativePoints = parsed.cumulativePoints !== undefined ? (Number(parsed.cumulativePoints) || 0) : legacyTotal;
+        if (saveData.cumulativePoints < saveData.currentPoints) {
+          saveData.cumulativePoints = saveData.currentPoints;
+        }
+        saveData.bestScore = Number(parsed.bestScore) || 0;
+        saveData.bestCombo = Number(parsed.bestCombo) || 0;
+        saveData.clearedGeoStages = Array.isArray(parsed.clearedGeoStages) ? parsed.clearedGeoStages : [];
+        saveData.unlockedGachaWords = Array.isArray(parsed.unlockedGachaWords) ? parsed.unlockedGachaWords : [];
+      }
+    } catch (e) {}
+    rebuildActiveWords();
+  }
+
+  function persistSaveData() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(saveData));
+    } catch (e) {}
+  }
+
+  function getRankInfo(cumPts) {
+    let idx = 0;
+    for (let i = RANKS.length - 1; i >= 0; i--) {
+      if (cumPts >= RANKS[i].min) {
+        idx = i;
+        break;
+      }
+    }
+    const currentRank = RANKS[idx];
+    const nextRank = RANKS[idx + 1] || null;
+    let progress = 100;
+    let remaining = 0;
+    if (nextRank) {
+      const span = nextRank.min - currentRank.min;
+      progress = Math.min(100, Math.max(0, ((cumPts - currentRank.min) / span) * 100));
+      remaining = nextRank.min - cumPts;
+    }
+    return { idx, currentRank, nextRank, progress, remaining };
+  }
+
+  let rankToastTimer = null;
+  function showRankUpToast(rankObj) {
+    const toast = document.getElementById('rankup-toast');
+    toast.textContent = `🎊 RANK UP!! 【${rankObj.icon} ${rankObj.name}】に昇格！`;
+    toast.classList.add('show');
+    clearTimeout(rankToastTimer);
+    rankToastTimer = setTimeout(() => toast.classList.remove('show'), 2600);
+  }
+
+  // ポイント獲得（所持PTと累計PTの両方に加算）
+  function addPoints(delta) {
+    if (delta <= 0) return;
+    const beforeRank = getRankInfo(saveData.cumulativePoints).idx;
+    saveData.currentPoints += delta;
+    saveData.cumulativePoints += delta;
+    const afterInfo = getRankInfo(saveData.cumulativePoints);
+
+    persistSaveData();
+    updateRankUI();
+
+    if (afterInfo.idx > beforeRank) {
+      showRankUpToast(afterInfo.currentRank);
+      triggerRandomScreenEffect(true);
+      playTone(523.25, 'triangle', 0.12);
+      setTimeout(() => playTone(659.25, 'triangle', 0.12), 80);
+      setTimeout(() => playTone(783.99, 'triangle', 0.14), 160);
+      setTimeout(() => playTone(1046.5, 'triangle', 0.3), 240);
+    }
+  }
+
+  // ポイント消費（所持PTのみ減算・累計PT＝階級は維持）
+  function spendPoints(cost) {
+    if (saveData.currentPoints < cost) return false;
+    saveData.currentPoints -= cost;
+    persistSaveData();
+    updateRankUI();
+    return true;
+  }
+
+  function updateRankUI() {
+    const info = getRankInfo(saveData.cumulativePoints);
+    const r = info.currentRank;
+
+    const badge = document.getElementById('home-rank-badge');
+    badge.className = `rank-badge ${r.cls}`;
+    badge.textContent = `${r.icon} ${r.name}`;
+
+    document.getElementById('home-current-pt').textContent = `${saveData.currentPoints.toLocaleString()} PT`;
+    document.getElementById('home-cumulative-pt').textContent = `${saveData.cumulativePoints.toLocaleString()} PT`;
+    document.getElementById('home-rank-fill').style.width = `${info.progress}%`;
+    document.getElementById('home-rank-tier-desc').textContent = `階級 ${info.idx + 1} / ${RANKS.length}`;
+    document.getElementById('home-rank-next').textContent = info.nextRank
+      ? `次の階級(${info.nextRank.name})まで累計あと ${info.remaining.toLocaleString()} PT`
+      : '👑 最高階級に到達！';
+
+    document.getElementById('home-word-count').textContent = `${words.length} 語`;
+    document.getElementById('best-score').textContent = `${saveData.bestScore.toLocaleString()} PT`;
+    document.getElementById('best-combo').textContent = `${saveData.bestCombo}`;
+
+    ['pill-vocab', 'pill-read', 'pill-geo', 'pill-gacha'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.innerHTML = `${r.icon} ${r.name} <span class="pt">所持 ${saveData.currentPoints.toLocaleString()} PT</span>`;
+      }
+    });
+
+    // ガチャ画面UIも更新
+    const unlockedCount = saveData.unlockedGachaWords.length;
+    const poolInfo = document.getElementById('gacha-pool-info');
+    if (poolInfo) {
+      poolInfo.textContent = `解放済みガチャ単語: ${unlockedCount} / ${GACHA_POOL.length} 語（英単語モード合計 ${words.length} 語）`;
+    }
+    const pull1 = document.getElementById('pull-1-btn');
+    const pull3 = document.getElementById('pull-3-btn');
+    if (pull1) pull1.disabled = saveData.currentPoints < 300;
+    if (pull3) pull3.disabled = saveData.currentPoints < 800;
+  }
+
+  /* =========================================================
+     共通背景エフェクト＆サウンド
+     ========================================================= */
+  let score = 0, combo = 0;
+  let current = null, timeLeft = 100, timerId = null, locked = false, isPlayingVocab = false;
+  let activeScreen = 'home';
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+
+  const bgStream = document.getElementById('bg-stream');
+  const baseDirs = ['flyRight', 'flyLeft', 'flyDown', 'flyUp'];
+  const allDirs = ['flyRight', 'flyLeft', 'flyDown', 'flyUp', 'flyDiag1', 'flyDiag2'];
+
+  function spawnFlyingWord(targetWord = null, isBurst = false, customLabel = null) {
+    if ((activeScreen === 'read' || activeScreen === 'geo') && !isBurst) return;
+
+    const el = document.createElement('div');
+    const isRainbow = isBurst && (combo >= 5 || Math.random() < 0.35);
+    el.className = 'fly-word' + (isBurst ? ' burst' : '') + (isRainbow ? ' rainbow-text' : '');
+
+    if (customLabel) {
+      el.textContent = customLabel;
+    } else {
+      const w = targetWord || words[Math.floor(Math.random() * words.length)];
+      el.textContent = isBurst ? `${w.en} : ${w.ja}` : (Math.random() > 0.3 ? w.en : `${w.en}:${w.ja}`);
+    }
+    
+    const dirPool = (combo >= 3 || isBurst) ? allDirs : baseDirs;
+    const dir = dirPool[Math.floor(Math.random() * dirPool.length)];
+    const dur = isBurst ? (0.7 + Math.random() * 1.0) : (1.8 + Math.random() * 2.5);
+    const scaleBoost = Math.min(combo * 0.08, 0.8);
+
+    el.style.fontSize = (isBurst ? (1.3 + Math.random() * 1.8 + scaleBoost) : (1.1 + Math.random() * 1.8)) + 'rem';
+    el.style.animationDuration = isRainbow ? `${dur}s, 0.4s` : `${dur}s`;
+    el.style.animationName = dir;
+
+    if (dir === 'flyRight' || dir === 'flyLeft') {
+      el.style.top = (Math.random() * 95) + 'vh';
+      el.style.left = '0';
+    } else if (dir === 'flyDown' || dir === 'flyUp') {
+      el.style.left = (Math.random() * 90) + 'vw';
+      el.style.top = '0';
+    } else {
+      el.style.left = (Math.random() * 40) + 'vw';
+      el.style.top = '0';
+    }
+
+    bgStream.appendChild(el);
+    setTimeout(() => el.remove(), dur * 1000);
+  }
+  setInterval(() => spawnFlyingWord(), 450);
+
+  function playTone(freq, type, dur) {
+    if (ctx.state === 'suspended') ctx.resume();
+    const osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.type = type; osc.frequency.setValueAtTime(freq, ctx.currentTime);
+    gain.gain.setValueAtTime(0.14, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + dur);
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start(); osc.stop(ctx.currentTime + dur);
+  }
+
+  /* =========================================================
+     画面遷移管理
+     ========================================================= */
+  function showScreen(name) {
+    activeScreen = name;
+    document.getElementById('home-screen').classList.toggle('hidden', name !== 'home');
+    document.getElementById('gacha-screen').classList.toggle('hidden', name !== 'gacha');
+    document.getElementById('game-screen').classList.toggle('hidden', name !== 'vocab');
+    document.getElementById('read-screen').classList.toggle('hidden', name !== 'read');
+    document.getElementById('geo-screen').classList.toggle('hidden', name !== 'geo');
+
+    if (name !== 'vocab') {
+      isPlayingVocab = false;
+      clearInterval(timerId);
+      combo = 0;
+      updateComboTier();
+    }
+    if (name !== 'read') {
+      stopRecognition();
+      stopSimulation();
+    }
+    if (name === 'gacha') {
+      renderGachaDex();
+    }
+    updateRankUI();
+  }
+
+  /* =========================================================
+     0. 英単語ガチャロジック
+     ========================================================= */
+  function renderGachaDex() {
+    const grid = document.getElementById('dex-grid');
+    const prog = document.getElementById('dex-progress');
+    if (!grid) return;
+
+    const unlockedSet = new Set(saveData.unlockedGachaWords);
+    prog.textContent = `${unlockedSet.size} / ${GACHA_POOL.length}`;
+    grid.innerHTML = '';
+
+    GACHA_POOL.forEach(item => {
+      const isUnlocked = unlockedSet.has(item.en);
+      const div = document.createElement('div');
+      div.className = 'dex-item ' + (isUnlocked ? 'unlocked' : 'locked');
+      if (isUnlocked) {
+        div.innerHTML = `<b>[${item.rarity}] ${item.en}</b><span>${item.ja}</span>`;
+      } else {
+        div.innerHTML = `<b>[${item.rarity}] ??????</b><span>未解放</span>`;
+      }
+      grid.appendChild(div);
+    });
+  }
+
+  function pullGacha(times) {
+    const cost = times === 1 ? 300 : 800;
+    const fb = document.getElementById('gacha-feedback');
+    fb.textContent = '';
+
+    if (!spendPoints(cost)) {
+      fb.textContent = `❌ 所持PTが足りません！（必要: ${cost} PT / 現在: ${saveData.currentPoints} PT）`;
+      playTone(150, 'sawtooth', 0.25);
+      return;
+    }
+
+    const results = [];
+    let newCount = 0;
+    let refundPts = 0;
+
+    for (let t = 0; t < times; t++) {
+      // 未解放単語を優先的に抽選（75%で未解放優先、コンプ時は全プールから）
+      const lockedPool = GACHA_POOL.filter(w => !saveData.unlockedGachaWords.includes(w.en));
+      let picked;
+      if (lockedPool.length > 0 && Math.random() < 0.8) {
+        picked = lockedPool[Math.floor(Math.random() * lockedPool.length)];
+      } else {
+        picked = GACHA_POOL[Math.floor(Math.random() * GACHA_POOL.length)];
+      }
+
+      const isNew = !saveData.unlockedGachaWords.includes(picked.en);
+      if (isNew) {
+        saveData.unlockedGachaWords.push(picked.en);
+        newCount++;
+      } else {
+        refundPts += 100; // 重複時は100PT還元
+      }
+      results.push({ ...picked, isNew });
+    }
+
+    rebuildActiveWords();
+    if (refundPts > 0) {
+      saveData.currentPoints += refundPts;
+    }
+    persistSaveData();
+    updateRankUI();
+    renderGachaDex();
+
+    // 演出発火
+    const stage = document.getElementById('gacha-stage');
+    const featured = results[results.length - 1];
+    const hasSSR = results.some(r => r.rarity === 'SSR');
+
+    triggerRandomScreenEffect(true);
+    playTone(523.25, 'triangle', 0.12);
+    setTimeout(() => playTone(659.25, 'triangle', 0.12), 70);
+    setTimeout(() => playTone(783.99, 'triangle', 0.14), 140);
+    if (hasSSR || newCount > 0) {
+      setTimeout(() => playTone(1046.5, 'triangle', 0.28), 210);
+    }
+
+    if (times === 1) {
+      stage.innerHTML = `
+        <div class="gacha-result-card">
+          <span class="gacha-rarity rar-${featured.rarity}">${featured.rarity} ${featured.isNew ? '✨ NEW UNLOCK!' : '♻️ 重複 (+100PT還元)'}</span>
+          <div class="gacha-word-en">${featured.en}</div>
+          <div class="gacha-word-ja">${featured.ja}</div>
+          <div class="gacha-word-note">${featured.isNew ? '⚡ 英単語モードの出題リストに追加されました！' : 'すでに習得済みの単語です'}</div>
+        </div>
+      `;
+      showGamingWord(featured.en, featured.ja);
+      for (let i = 0; i < 28; i++) {
+        setTimeout(() => spawnFlyingWord(featured, true), i * 10);
+      }
+    } else {
+      const listHtml = results.map(r => `
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:5px 8px; margin-bottom:4px; background:rgba(0,0,0,0.45); border-radius:8px; border:1px solid ${r.isNew ? '#00ffcc' : '#666'};">
+          <span style="font-weight:900; color:#fff;">[${r.rarity}] ${r.en}</span>
+          <span style="font-size:0.82rem; color:#00ffcc; font-weight:800;">${r.ja} ${r.isNew ? '🆕' : '(重複)'}</span>
+        </div>
+      `).join('');
+
+      stage.innerHTML = `
+        <div class="gacha-result-card">
+          <div style="font-size:0.85rem; font-weight:900; color:#fde047; margin-bottom:6px;">
+            🔥 3連ガチャ結果（新規 ${newCount} 語解放！${refundPts > 0 ? ` / 重複還元 +${refundPts}PT` : ''}）
+          </div>
+          ${listHtml}
+        </div>
+      `;
+      showGamingWord(`新規 ${newCount} 語解放！`, `収録 ${words.length} 語`);
+      results.forEach(r => {
+        for (let i = 0; i < 12; i++) {
+          setTimeout(() => spawnFlyingWord(r, true), i * 12);
+        }
+      });
+    }
+  }
+
+  /* =========================================================
+     1. 英単語フラッシュ暗記モード & 共通カットイン
+     ========================================================= */
+  let comboCalloutTimeout = null;
+  function showComboCallout(currentCombo) {
+    const box = document.getElementById('combo-callout');
+    const text = document.getElementById('combo-callout-text');
+    text.textContent = `${currentCombo}コンボ！！`;
+
+    box.className = '';
+    text.className = 'combo-callout-text';
+    void box.offsetWidth;
+    box.classList.add('active');
+    text.classList.add('combo-pop-anim');
+
+    clearTimeout(comboCalloutTimeout);
+    comboCalloutTimeout = setTimeout(() => {
+      box.classList.remove('active');
+      text.className = 'combo-callout-text';
+    }, 650);
+  }
+
+  let gamingTimeout = null;
+  function showGamingWord(mainText, subText = null) {
+    const overlay = document.getElementById('gaming-overlay');
+    const text = document.getElementById('gaming-text');
+    text.textContent = subText ? `${mainText} : ${subText}` : mainText;
+    
+    const randAnim = `anim-style-${Math.floor(Math.random() * 3)}`;
+    overlay.className = '';
+    text.className = 'gaming-text';
+    void overlay.offsetWidth;
+    overlay.classList.add('active');
+    text.classList.add(randAnim);
+
+    clearTimeout(gamingTimeout);
+    gamingTimeout = setTimeout(() => {
+      overlay.classList.remove('active');
+      text.className = 'gaming-text';
+    }, 750);
+  }
+
+  const flashColors = ['#00ffcc', '#ff0055', '#ffffff', '#a855f7', '#00ccff'];
+  function triggerRandomScreenEffect(forceLines = false) {
+    const flash = document.getElementById('flash-layer');
+    const lines = document.getElementById('speed-lines');
+
+    if (Math.random() < 0.75 || combo >= 3 || forceLines) {
+      flash.style.background = flashColors[Math.floor(Math.random() * flashColors.length)];
+      flash.classList.remove('do-flash');
+      void flash.offsetWidth;
+      flash.classList.add('do-flash');
+    }
+
+    if (Math.random() < 0.6 || combo >= 5 || forceLines) {
+      lines.classList.remove('do-lines');
+      void lines.offsetWidth;
+      lines.classList.add('do-lines');
+    }
+  }
+
+  function updateComboTier() {
+    const comboEl = document.getElementById('combo');
+    document.body.classList.remove('tier-1', 'tier-2', 'tier-3');
+    comboEl.classList.remove('hot', 'fever');
+
+    if (combo >= 8) {
+      document.body.classList.add('tier-3');
+      comboEl.classList.add('fever');
+    } else if (combo >= 5) {
+      document.body.classList.add('tier-2');
+      comboEl.classList.add('hot');
+    } else if (combo >= 3) {
+      document.body.classList.add('tier-1');
+      comboEl.classList.add('hot');
+    }
+  }
+
+  function startVocabGame() {
+    showScreen('vocab');
+    isPlayingVocab = true;
+    score = 0;
+    combo = 0;
+    updateComboTier();
+    document.getElementById('combo').textContent = '0 COMBO';
+    document.getElementById('score').textContent = '0 PT';
+
+    playTone(523.25, 'triangle', 0.12);
+    setTimeout(() => playTone(783.99, 'triangle', 0.18), 80);
+    nextQuestion();
+  }
+
+  function nextQuestion() {
+    if (!isPlayingVocab) return;
+    locked = false;
+    timeLeft = 100;
+    document.getElementById('timer').style.width = '100%';
+    current = words[Math.floor(Math.random() * words.length)];
+    document.getElementById('word').textContent = current.en;
+
+    const choices = [current.ja];
+    while (choices.length < 4) {
+      const r = words[Math.floor(Math.random() * words.length)].ja;
+      if (!choices.includes(r)) choices.push(r);
+    }
+    choices.sort(() => Math.random() - 0.5);
+
+    const optEl = document.getElementById('options');
+    optEl.innerHTML = '';
+    choices.forEach(text => {
+      const btn = document.createElement('button');
+      btn.textContent = text;
+      btn.onclick = () => answer(btn, text === current.ja);
+      optEl.appendChild(btn);
+    });
+
+    clearInterval(timerId);
+    timerId = setInterval(() => {
+      timeLeft -= 1.0;
+      document.getElementById('timer').style.width = Math.max(0, timeLeft) + '%';
+      if (timeLeft <= 0) answer(null, false);
+    }, 50);
+  }
+
+  function answer(btn, isCorrect) {
+    if (locked || !isPlayingVocab) return;
+    locked = true;
+    clearInterval(timerId);
+
+    const gameScreen = document.getElementById('game-screen');
+    gameScreen.classList.remove('anim-pop', 'anim-shake', 'anim-impact');
+    void gameScreen.offsetWidth;
+
+    if (isCorrect) {
+      if (btn) btn.classList.add('correct');
+      combo++;
+      const gained = 100 * combo;
+      score += gained;
+      if (score > saveData.bestScore) saveData.bestScore = score;
+      if (combo > saveData.bestCombo) saveData.bestCombo = combo;
+      addPoints(gained);
+
+      const baseFreq = 440 + Math.min(combo * 35, 400);
+      playTone(baseFreq, 'triangle', 0.16);
+      if (combo >= 3) playTone(baseFreq * 1.25, 'sine', 0.2);
+      if (combo >= 6) playTone(baseFreq * 1.5, 'triangle', 0.25);
+
+      gameScreen.classList.add(combo >= 4 ? 'anim-impact' : 'anim-pop');
+      showComboCallout(combo);
+      showGamingWord(current.en, current.ja);
+      triggerRandomScreenEffect();
+
+      const burstCount = Math.min(25 + combo * 5, 70);
+      for (let i = 0; i < burstCount; i++) {
+        setTimeout(() => spawnFlyingWord(current, true), i * 8);
+      }
+    } else {
+      if (btn) btn.classList.add('wrong');
+      combo = 0;
+      playTone(150, 'sawtooth', 0.25);
+      gameScreen.classList.add('anim-shake');
+    }
+
+    updateComboTier();
+    document.getElementById('combo').textContent = `${combo} COMBO`;
+    document.getElementById('score').textContent = `${score} PT`;
+    setTimeout(nextQuestion, 450);
+  }
+
+  /* =========================================================
+     2. 日本語 音読暗記モード
+     ========================================================= */
+  const READ_PARAMS = {
+    speechRateFactor: 0.75,
+    tailLookbackLen: 10,
+    anchorBack: 3,
+    anchorForward: 4,
+    anchorMinLen: 2
+  };
+
+  let tokens = [];
+  let cursor = 0;
+  let prevSpokenLen = 0;
+  let hideMode = false;
+  let recognition = null;
+  let isRecognizing = false;
+  let shouldKeepRecognizing = false;
+  let recognitionRestartTimerId = null;
+  let recognitionErrorMessage = '';
+  let fractionalCredit = 0;
+  let simTimerId = null;
+  let readCompletedAwarded = false;
+
+  const readStageEl = document.getElementById('read-stage');
+  const readInputEl = document.getElementById('read-input');
+  const readStatusEl = document.getElementById('read-status');
+  const readStatusTextEl = document.getElementById('read-status-text');
+  const readProgressEl = document.getElementById('read-progress');
+
+  function normalizeJa(str) {
+    const hira = str.replace(/[\u30A1-\u30F6]/g, ch =>
+      String.fromCharCode(ch.charCodeAt(0) - 0x60)
+    );
+    return hira.replace(/[\s\p{P}\p{S}ー〜・、。！？「」『』（）()［］\[\]{}…\n\r]/gu, '');
+  }
+
+  function setReadStatus(msg, stateType = 'idle') {
+    readStatusTextEl.textContent = msg;
+    readStatusEl.classList.remove('listening', 'error');
+    if (stateType === 'listening') readStatusEl.classList.add('listening');
+    if (stateType === 'error') readStatusEl.classList.add('error');
+  }
+
+  function buildReadStage() {
+    const raw = readInputEl.value.trim();
+    readStageEl.innerHTML = '';
+    tokens = [];
+    cursor = 0;
+    prevSpokenLen = 0;
+    fractionalCredit = 0;
+    readCompletedAwarded = false;
+
+    if (!raw) {
+      setReadStatus('文章が空です。テキストを入力してください', 'error');
+      updateReadUI();
+      return;
+    }
+
+    let segments = [];
+    if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+      const segmenter = new Intl.Segmenter('ja', { granularity: 'word' });
+      for (const seg of segmenter.segment(raw)) {
+        segments.push(seg.segment);
+      }
+    } else {
+      segments = raw.split(/(\s+|[、。！？])/g).filter(Boolean);
+    }
+
+    segments.forEach((segText) => {
+      if (segText === '\n') {
+        readStageEl.appendChild(document.createElement('br'));
+        return;
+      }
+      const span = document.createElement('span');
+      span.className = 'token todo';
+      span.textContent = segText;
+
+      const key = normalizeJa(segText);
+      const tokenIndex = tokens.length;
+
+      span.onclick = () => {
+        cursor = tokenIndex;
+        prevSpokenLen = 0;
+        fractionalCredit = 0;
+
+        if (hideMode) {
+          span.classList.add('peek');
+          setTimeout(() => span.classList.remove('peek'), 900);
+        }
+        updateReadUI(tokenIndex);
+      };
+
+      tokens.push({ text: segText, key, el: span });
+      readStageEl.appendChild(span);
+    });
+
+    advanceOverPunctuation();
+    updateReadUI();
+    setReadStatus('待機中：「開始」または「疑似音読」でスタート', 'idle');
+  }
+
+  function advanceOverPunctuation() {
+    while (cursor < tokens.length && tokens[cursor].key.length === 0) {
+      cursor++;
+    }
+  }
+
+  function updateReadUI(highlightIdx = -1) {
+    tokens.forEach((tok, i) => {
+      tok.el.classList.remove('done', 'now', 'todo', 'just-done');
+      if (i < cursor) {
+        tok.el.classList.add('done');
+        if (i === highlightIdx) {
+          tok.el.classList.add('just-done');
+          setTimeout(() => tok.el.classList.remove('just-done'), 250);
+        }
+      } else if (i === cursor) {
+        tok.el.classList.add('now');
+      } else {
+        tok.el.classList.add('todo');
+      }
+    });
+
+    readProgressEl.textContent = `${Math.min(cursor, tokens.length)} / ${tokens.length}`;
+
+    if (cursor < tokens.length && tokens[cursor].el) {
+      tokens[cursor].el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } else if (tokens.length > 0 && cursor >= tokens.length) {
+      stopRecognition();
+      stopSimulation();
+      if (!readCompletedAwarded) {
+        readCompletedAwarded = true;
+        const bonus = hideMode ? 300 : 150;
+        addPoints(bonus);
+        setReadStatus(`🎉 音読完了！ +${bonus} PT 獲得！`, 'idle');
+        showGamingWord(`音読完走！ +${bonus} PT`);
+      } else {
+        setReadStatus('🎉 最後まで音読完了！', 'idle');
+      }
+      playTone(659.25, 'triangle', 0.15);
+      setTimeout(() => playTone(880, 'triangle', 0.25), 100);
+    }
+  }
+
+  function processSpokenText(rawTranscript) {
+    if (tokens.length === 0 || cursor >= tokens.length) return;
+
+    const s = normalizeJa(rawTranscript);
+    if (!s) return;
+
+    if (s.length < prevSpokenLen) {
+      prevSpokenLen = 0;
+    }
+
+    const delta = s.length - prevSpokenLen;
+    prevSpokenLen = s.length;
+
+    const prevCursor = cursor;
+
+    if (delta > 0) {
+      fractionalCredit += delta * READ_PARAMS.speechRateFactor;
+      while (cursor < tokens.length && fractionalCredit >= 1) {
+        const tokLen = Math.max(1, tokens[cursor].key.length);
+        if (fractionalCredit >= tokLen) {
+          fractionalCredit -= tokLen;
+          cursor++;
+          advanceOverPunctuation();
+        } else {
+          break;
+        }
+      }
+    }
+
+    const tail = s.slice(-READ_PARAMS.tailLookbackLen);
+    if (tail.length >= READ_PARAMS.anchorMinLen) {
+      const startIdx = Math.max(0, cursor - READ_PARAMS.anchorBack);
+      const endIdx = Math.min(tokens.length - 1, cursor + READ_PARAMS.anchorForward);
+
+      let matchedIndex = -1;
+      for (let i = startIdx; i <= endIdx; i++) {
+        const k = tokens[i].key;
+        if (k.length >= READ_PARAMS.anchorMinLen && tail.includes(k)) {
+          matchedIndex = i;
+        }
+      }
+
+      if (matchedIndex !== -1) {
+        const targetCursor = matchedIndex + 1;
+        if (targetCursor >= cursor - READ_PARAMS.anchorBack) {
+          cursor = targetCursor;
+          fractionalCredit = 0;
+          advanceOverPunctuation();
+        }
+      }
+    }
+
+    if (cursor !== prevCursor) {
+      const advancedWords = Math.max(1, cursor - prevCursor);
+      addPoints(advancedWords * 5);
+      updateReadUI(cursor - 1);
+    }
+  }
+
+  function startSimulation() {
+    stopRecognition();
+    if (tokens.length === 0) buildReadStage();
+    if (cursor >= tokens.length) {
+      cursor = 0;
+      readCompletedAwarded = false;
+      advanceOverPunctuation();
+      updateReadUI();
+    }
+
+    stopSimulation();
+    prevSpokenLen = 0;
+    fractionalCredit = 0;
+    let simBuffer = '';
+
+    const simBtn = document.getElementById('sim-toggle-btn');
+    simBtn.classList.add('running');
+    simBtn.textContent = '⏹ テスト中';
+    setReadStatus('🤖 疑似音読テスト中（音声追跡ロジック稼働）', 'listening');
+
+    simTimerId = setInterval(() => {
+      if (cursor >= tokens.length) {
+        stopSimulation();
+        return;
+      }
+      const tok = tokens[cursor];
+      simBuffer += tok.text;
+      processSpokenText(simBuffer);
+    }, 340);
+  }
+
+  function stopSimulation() {
+    if (simTimerId) {
+      clearInterval(simTimerId);
+      simTimerId = null;
+    }
+    const simBtn = document.getElementById('sim-toggle-btn');
+    if (simBtn) {
+      simBtn.classList.remove('running');
+      simBtn.textContent = '🤖 疑似音読';
+    }
+  }
+
+  function toggleSimulation() {
+    if (simTimerId) {
+      stopSimulation();
+      if (cursor < tokens.length) {
+        setReadStatus('疑似テスト停止中：「再開」または「疑似音読」で続行', 'idle');
+      }
+    } else {
+      startSimulation();
+    }
+  }
+
+  function initSpeechRecognition() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setReadStatus('非対応ブラウザ：「🤖 疑似音読」または単語タップで進行可能', 'error');
+      return null;
+    }
+
+    const rec = new SpeechRecognition();
+    rec.lang = 'ja-JP';
+    rec.interimResults = true;
+    rec.continuous = true;
+
+    rec.onstart = () => {
+      isRecognizing = true;
+      prevSpokenLen = 0;
+      document.getElementById('rec-start-btn').textContent = '● 音読中';
+      setReadStatus('音読中：声に出して読み進めてください', 'listening');
+    };
+
+    rec.onresult = (event) => {
+      let fullTranscript = '';
+      for (let i = 0; i < event.results.length; i++) {
+        fullTranscript += event.results[i][0].transcript;
+      }
+      processSpokenText(fullTranscript);
+    };
+
+    rec.onerror = (event) => {
+      if (event.error === 'no-speech') return;
+      recognitionErrorMessage = event.error;
+      if (event.error === 'not-allowed') {
+        shouldKeepRecognizing = false;
+        setReadStatus('マイク権限ブロック中：「🤖 疑似音読」で動作確認できます', 'error');
+      } else if (['service-not-allowed', 'audio-capture', 'language-not-supported'].includes(event.error)) {
+        shouldKeepRecognizing = false;
+        setReadStatus(`音声認識を継続できません (${event.error})：「🤖 疑似音読」も利用できます`, 'error');
+      } else {
+        setReadStatus(`音声認識エラー (${event.error})：再開またはタップで続行`, 'error');
+      }
+    };
+
+    rec.onend = () => {
+      isRecognizing = false;
+      if (shouldKeepRecognizing && activeScreen === 'read' && cursor < tokens.length) {
+        document.getElementById('rec-start-btn').textContent = '● 再接続中';
+        setReadStatus('音声認識を再接続しています…', 'listening');
+        clearTimeout(recognitionRestartTimerId);
+        recognitionRestartTimerId = setTimeout(() => {
+          recognitionRestartTimerId = null;
+          if (shouldKeepRecognizing && activeScreen === 'read' && cursor < tokens.length) {
+            startRecognition();
+          }
+        }, 300);
+        return;
+      }
+
+      document.getElementById('rec-start-btn').textContent = '▶ 再開';
+      if (activeScreen === 'read' && !simTimerId && cursor < tokens.length && !recognitionErrorMessage) {
+        setReadStatus('停止中：「再開」で現在位置から続行できます', 'idle');
+      }
+    };
+
+    return rec;
+  }
+
+  function startRecognition() {
+    stopSimulation();
+    if (tokens.length === 0) buildReadStage();
+    if (!recognition) recognition = initSpeechRecognition();
+    if (!recognition) return;
+    if (tokens.length === 0) return;
+    if (cursor >= tokens.length) {
+      cursor = 0;
+      readCompletedAwarded = false;
+      advanceOverPunctuation();
+      updateReadUI();
+    }
+
+    if (!isRecognizing) {
+      try {
+        shouldKeepRecognizing = true;
+        recognitionErrorMessage = '';
+        clearTimeout(recognitionRestartTimerId);
+        recognitionRestartTimerId = null;
+        prevSpokenLen = 0;
+        recognition.start();
+      } catch (e) {
+        shouldKeepRecognizing = false;
+        recognitionErrorMessage = 'start';
+        setReadStatus(`音声認識を開始できませんでした: ${e.message}`, 'error');
+      }
+    }
+  }
+
+  function stopRecognition() {
+    shouldKeepRecognizing = false;
+    clearTimeout(recognitionRestartTimerId);
+    recognitionRestartTimerId = null;
+    if (recognition && isRecognizing) {
+      recognition.stop();
+    }
+  }
+
+  function resetReadSession() {
+    stopRecognition();
+    stopSimulation();
+    cursor = 0;
+    prevSpokenLen = 0;
+    fractionalCredit = 0;
+    readCompletedAwarded = false;
+    advanceOverPunctuation();
+    updateReadUI();
+    document.getElementById('rec-start-btn').textContent = '▶ 開始';
+    setReadStatus('リセット完了：最初から音読できます', 'idle');
+  }
+
+  function toggleHideMode() {
+    hideMode = !hideMode;
+    readStageEl.classList.toggle('hide-mode', hideMode);
+    const btn = document.getElementById('hide-toggle-btn');
+    btn.textContent = hideMode ? 'ぼかし: ON' : 'ぼかし: OFF';
+    btn.classList.toggle('active-toggle', hideMode);
+  }
+
+  /* =========================================================
+     3. 幾何証明モード
+     ========================================================= */
+  const GEO_LEVELS = [
+    {
+      id: 0,
+      name: 'STAGE 1: 蝶々型合同',
+      givenText: '仮定：AO = BO, CO = DO （線分ABとCDが点Oで交わる）',
+      goalText: '結論：△AOC ≡ △BOD を証明せよ',
+      vertices: {
+        A: { x: 85,  y: 50,  lx: -18, ly: -6 },
+        C: { x: 85,  y: 195, lx: -18, ly: 16 },
+        O: { x: 200, y: 122, lx: -6,  ly: -16 },
+        B: { x: 315, y: 195, lx: 10,  ly: 16 },
+        D: { x: 315, y: 50,  lx: 10,  ly: -6 }
+      },
+      edges: [
+        { id: 'AC', v1: 'A', v2: 'C' },
+        { id: 'AO', v1: 'A', v2: 'O' },
+        { id: 'CO', v1: 'C', v2: 'O' },
+        { id: 'BO', v1: 'B', v2: 'O' },
+        { id: 'DO', v1: 'D', v2: 'O' },
+        { id: 'BD', v1: 'B', v2: 'D' }
+      ],
+      angles: [
+        { id: 'AOC', v: 'O', r1: 'A', r2: 'C', label: '∠AOC' },
+        { id: 'BOD', v: 'O', r1: 'B', r2: 'D', label: '∠BOD' },
+        { id: 'AOD', v: 'O', r1: 'A', r2: 'D', label: '∠AOD' },
+        { id: 'BOC', v: 'O', r1: 'B', r2: 'C', label: '∠BOC' },
+        { id: 'OAC', v: 'A', r1: 'O', r2: 'C', label: '∠OAC' },
+        { id: 'OBD', v: 'B', r1: 'O', r2: 'D', label: '∠OBD' }
+      ],
+      verticalPairs: [['AOC', 'BOD'], ['AOD', 'BOC']],
+      isoscelesTris: [],
+      triangles: [
+        { name: '△AOC', verts: ['A', 'O', 'C'], edges: ['AO', 'CO', 'AC'], angles: ['AOC', 'OAC'] },
+        { name: '△BOD', verts: ['B', 'O', 'D'], edges: ['BO', 'DO', 'BD'], angles: ['BOD', 'OBD'] }
+      ],
+      validAuxLines: [],
+      initialEqualEdges: [['AO', 'BO'], ['CO', 'DO']],
+      initialEqualAngles: [],
+      goalCongruence: ['△AOC', '△BOD']
+    },
+    {
+      id: 1,
+      name: 'STAGE 2: 二等辺と対頂角',
+      givenText: '仮定：△ABC は AB = AC の二等辺三角形。辺BAの延長上に点Dがあり、∠ACB = ∠DAE',
+      goalText: '結論：∠ABC = ∠DAE を導け（二等辺三角形の底角を証明せよ）',
+      vertices: {
+        D: { x: 200, y: 24,  lx: 12,  ly: 4 },
+        A: { x: 200, y: 95,  lx: -22, ly: 2 },
+        E: { x: 325, y: 95,  lx: 12,  ly: 5 },
+        B: { x: 115, y: 210, lx: -20, ly: 12 },
+        C: { x: 285, y: 210, lx: 10,  ly: 12 }
+      },
+      edges: [
+        { id: 'DA', v1: 'D', v2: 'A' },
+        { id: 'AE', v1: 'A', v2: 'E' },
+        { id: 'AB', v1: 'A', v2: 'B' },
+        { id: 'AC', v1: 'A', v2: 'C' },
+        { id: 'BC', v1: 'B', v2: 'C' }
+      ],
+      angles: [
+        { id: 'DAE', v: 'A', r1: 'D', r2: 'E', label: '∠DAE' },
+        { id: 'EAC', v: 'A', r1: 'E', r2: 'C', label: '∠EAC' },
+        { id: 'BAC', v: 'A', r1: 'B', r2: 'C', label: '∠BAC' },
+        { id: 'ABC', v: 'B', r1: 'A', r2: 'C', label: '∠ABC' },
+        { id: 'ACB', v: 'C', r1: 'A', r2: 'B', label: '∠ACB' }
+      ],
+      verticalPairs: [],
+      isoscelesTris: [
+        { tri: '△ABC', side1: 'AB', side2: 'AC', base1: 'ABC', base2: 'ACB' }
+      ],
+      triangles: [
+        { name: '△ABC', verts: ['A', 'B', 'C'], edges: ['AB', 'AC', 'BC'], angles: ['BAC', 'ABC', 'ACB'] }
+      ],
+      validAuxLines: [],
+      initialEqualEdges: [['AB', 'AC']],
+      initialEqualAngles: [['ACB', 'DAE']],
+      goalAngleEq: ['ABC', 'DAE']
+    },
+    {
+      id: 2,
+      name: 'STAGE 3: 補助線ブレイク',
+      givenText: '仮定：四角形ABCD で AB = AD, CB = CD （補助線ACを引いて2つの三角形を作れ！）',
+      goalText: '結論：∠ABC = ∠ADC を導け（補助線 + 合同証明）',
+      vertices: {
+        A: { x: 200, y: 32,  lx: -6,  ly: -12 },
+        B: { x: 95,  y: 125, lx: -22, ly: 5 },
+        D: { x: 305, y: 125, lx: 10,  ly: 5 },
+        C: { x: 200, y: 215, lx: -6,  ly: 18 }
+      },
+      edges: [
+        { id: 'AB', v1: 'A', v2: 'B' },
+        { id: 'AD', v1: 'A', v2: 'D' },
+        { id: 'BC', v1: 'B', v2: 'C' },
+        { id: 'DC', v1: 'D', v2: 'C' }
+      ],
+      angles: [
+        { id: 'ABC', v: 'B', r1: 'A', r2: 'C', label: '∠ABC' },
+        { id: 'ADC', v: 'D', r1: 'A', r2: 'C', label: '∠ADC' },
+        { id: 'BAC', v: 'A', r1: 'B', r2: 'C', label: '∠BAC' },
+        { id: 'DAC', v: 'A', r1: 'D', r2: 'C', label: '∠DAC' }
+      ],
+      verticalPairs: [],
+      isoscelesTris: [],
+      triangles: [
+        { name: '△ABC', verts: ['A', 'B', 'C'], edges: ['AB', 'BC', 'AC'], angles: ['ABC', 'BAC'] },
+        { name: '△ADC', verts: ['A', 'D', 'C'], edges: ['AD', 'DC', 'AC'], angles: ['ADC', 'DAC'] }
+      ],
+      validAuxLines: [
+        { id: 'AC', v1: 'A', v2: 'C', desc: '対角線 AC を引いた（共通の辺 AC = AC が成立！）' }
+      ],
+      invalidAuxMessages: {
+        'BD': '❌ 補助線 BD を引くと ∠ABC と ∠ADC が分断され、合同証明に使えません！別の2点を結ぼう。'
+      },
+      initialEqualEdges: [['AB', 'AD'], ['BC', 'DC']],
+      initialEqualAngles: [],
+      goalCongruence: ['△ABC', '△ADC']
+    }
+  ];
+
+  let geoState = {
+    levelIdx: 0,
+    clearedLevels: new Set(),
+    selectedEdges: [],
+    selectedAngles: [],
+    selectedVertices: [],
+    auxMode: false,
+    drawnAuxIds: new Set(),
+    equalEdges: [],
+    equalAngles: [],
+    triangleSumDone: new Set(),
+    congruentTris: [],
+    steps: [],
+    stageClearAwarded: false
+  };
+
+  function hasEqualEdge(e1, e2) {
+    if (e1 === e2) return true;
+    const adj = {};
+    geoState.equalEdges.forEach(([x, y]) => {
+      (adj[x] = adj[x] || []).push(y);
+      (adj[y] = adj[y] || []).push(x);
+    });
+    const visited = new Set([e1]);
+    const queue = [e1];
+    while (queue.length) {
+      const curr = queue.shift();
+      if (curr === e2) return true;
+      for (const nxt of (adj[curr] || [])) {
+        if (!visited.has(nxt)) {
+          visited.add(nxt);
+          queue.push(nxt);
+        }
+      }
+    }
+    return false;
+  }
+
+  function hasEqualAngle(a1, a2) {
+    if (a1 === a2) return true;
+    const adj = {};
+    geoState.equalAngles.forEach(([x, y]) => {
+      (adj[x] = adj[x] || []).push(y);
+      (adj[y] = adj[y] || []).push(x);
+    });
+    const visited = new Set([a1]);
+    const queue = [a1];
+    while (queue.length) {
+      const curr = queue.shift();
+      if (curr === a2) return true;
+      for (const nxt of (adj[curr] || [])) {
+        if (!visited.has(nxt)) {
+          visited.add(nxt);
+          queue.push(nxt);
+        }
+      }
+    }
+    return false;
+  }
+
+  function loadGeoLevel(idx) {
+    const lv = GEO_LEVELS[idx];
+    geoState.levelIdx = idx;
+    geoState.selectedEdges = [];
+    geoState.selectedAngles = [];
+    geoState.selectedVertices = [];
+    geoState.auxMode = false;
+    geoState.drawnAuxIds = new Set();
+    geoState.equalEdges = lv.initialEqualEdges.map(p => [...p]);
+    geoState.equalAngles = lv.initialEqualAngles.map(p => [...p]);
+    geoState.triangleSumDone = new Set();
+    geoState.congruentTris = [];
+    geoState.steps = [];
+    geoState.stageClearAwarded = false;
+
+    lv.initialEqualEdges.forEach(([a, b]) => {
+      geoState.steps.push({ tag: '仮定', text: `辺 ${a} = 辺 ${b}` });
+    });
+    lv.initialEqualAngles.forEach(([a, b]) => {
+      geoState.steps.push({ tag: '仮定', text: `∠${a} = ∠${b}` });
+    });
+
+    document.getElementById('geo-aux-btn').classList.remove('active');
+    document.getElementById('geo-aux-btn').textContent = '✏️ 補助線: OFF';
+    document.getElementById('geo-given').textContent = lv.givenText;
+    document.getElementById('geo-goal').textContent = lv.goalText;
+    setGeoFeedback('図形上の「辺」や「角」をタップして定理を発動しよう！', 'neutral');
+
+    renderGeoTabs();
+    renderGeoSVG();
+    updateGeoSelectionUI();
+    renderProofSteps();
+  }
+
+  function renderGeoTabs() {
+    const tabsEl = document.getElementById('geo-tabs');
+    tabsEl.innerHTML = '';
+    GEO_LEVELS.forEach((lv, i) => {
+      const btn = document.createElement('button');
+      btn.className = 'geo-tab' + (i === geoState.levelIdx ? ' active' : '') + (geoState.clearedLevels.has(i) ? ' cleared' : '');
+      btn.textContent = (geoState.clearedLevels.has(i) ? '✅ ' : '') + `STAGE ${i + 1}`;
+      btn.onclick = () => loadGeoLevel(i);
+      tabsEl.appendChild(btn);
+    });
+  }
+
+  function setGeoFeedback(msg, type = 'neutral') {
+    const el = document.getElementById('geo-feedback');
+    el.textContent = msg;
+    el.className = 'geo-feedback' + (type === 'err' ? ' err' : type === 'ok' ? ' ok' : '');
+  }
+
+  function rejectProofAction(reason) {
+    setGeoFeedback(reason, 'err');
+    playTone(140, 'sawtooth', 0.25);
+    const wrap = document.getElementById('geo-canvas-wrap');
+    wrap.classList.remove('anim-shake');
+    void wrap.offsetWidth;
+    wrap.classList.add('anim-shake');
+  }
+
+  function updateGeoSelectionUI() {
+    const parts = [];
+    if (geoState.auxMode) {
+      parts.push(`[補助線モード] 頂点選択: ${geoState.selectedVertices.join(' → ') || '2点をタップ'}`);
+    } else {
+      if (geoState.selectedEdges.length) parts.push(`辺: ${geoState.selectedEdges.join(', ')}`);
+      if (geoState.selectedAngles.length) parts.push(`角: ${geoState.selectedAngles.map(a => '∠' + a).join(', ')}`);
+    }
+    document.getElementById('geo-sel-text').textContent = parts.length ? `選択中: ${parts.join(' / ')}` : '選択中: なし（図形の辺や角をタップ）';
+  }
+
+  function renderProofSteps() {
+    const list = document.getElementById('proof-steps-list');
+    list.innerHTML = '';
+    geoState.steps.forEach(st => {
+      const div = document.createElement('div');
+      div.className = 'proof-step';
+      div.innerHTML = `<span class="tag">[${st.tag}]</span>${st.text}`;
+      list.appendChild(div);
+    });
+    list.scrollTop = list.scrollHeight;
+  }
+
+  function renderGeoSVG() {
+    const svg = document.getElementById('geo-svg');
+    const lv = GEO_LEVELS[geoState.levelIdx];
+    svg.innerHTML = '';
+
+    const ns = 'http://www.w3.org/2000/svg';
+    const fxGroup = document.createElementNS(ns, 'g');
+    fxGroup.setAttribute('id', 'geo-fx-layer');
+
+    lv.angles.forEach(ang => {
+      const v = lv.vertices[ang.v];
+      const p1 = lv.vertices[ang.r1];
+      const p2 = lv.vertices[ang.r2];
+      const a1 = Math.atan2(p1.y - v.y, p1.x - v.x);
+      const a2 = Math.atan2(p2.y - v.y, p2.x - v.x);
+      const r = 28;
+
+      let diff = a2 - a1;
+      while (diff <= -Math.PI) diff += Math.PI * 2;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      const sweep = diff > 0 ? 1 : 0;
+
+      const x1 = v.x + r * Math.cos(a1);
+      const y1 = v.y + r * Math.sin(a1);
+      const x2 = v.x + r * Math.cos(a2);
+      const y2 = v.y + r * Math.sin(a2);
+
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', `M ${v.x} ${v.y} L ${x1} ${y1} A ${r} ${r} 0 0 ${sweep} ${x2} ${y2} Z`);
+      path.setAttribute('class', 'geo-angle-hit' + (geoState.selectedAngles.includes(ang.id) ? ' selected' : ''));
+      path.onclick = () => {
+        if (geoState.auxMode) return;
+        toggleSelect(geoState.selectedAngles, ang.id);
+        renderGeoSVG();
+        updateGeoSelectionUI();
+      };
+      svg.appendChild(path);
+    });
+
+    const allEdges = [...lv.edges];
+    lv.validAuxLines.forEach(aux => {
+      if (geoState.drawnAuxIds.has(aux.id)) {
+        allEdges.push({ ...aux, isAux: true });
+      }
+    });
+
+    allEdges.forEach(edge => {
+      const p1 = lv.vertices[edge.v1];
+      const p2 = lv.vertices[edge.v2];
+      const line = document.createElementNS(ns, 'line');
+      line.setAttribute('x1', p1.x);
+      line.setAttribute('y1', p1.y);
+      line.setAttribute('x2', p2.x);
+      line.setAttribute('y2', p2.y);
+      line.setAttribute('class', 'geo-edge' + (edge.isAux ? ' aux-line' : '') + (geoState.selectedEdges.includes(edge.id) ? ' selected' : ''));
+      line.onclick = () => {
+        if (geoState.auxMode) return;
+        toggleSelect(geoState.selectedEdges, edge.id);
+        renderGeoSVG();
+        updateGeoSelectionUI();
+      };
+      svg.appendChild(line);
+    });
+
+    svg.appendChild(fxGroup);
+
+    Object.entries(lv.vertices).forEach(([key, pt]) => {
+      const circle = document.createElementNS(ns, 'circle');
+      circle.setAttribute('cx', pt.x);
+      circle.setAttribute('cy', pt.y);
+      circle.setAttribute('r', 6);
+      circle.setAttribute('class', 'geo-vertex' + (geoState.selectedVertices.includes(key) ? ' selected' : ''));
+      circle.onclick = () => handleVertexClick(key);
+      svg.appendChild(circle);
+
+      const label = document.createElementNS(ns, 'text');
+      label.setAttribute('x', pt.x + pt.lx);
+      label.setAttribute('y', pt.y + pt.ly);
+      label.setAttribute('class', 'geo-label');
+      label.textContent = key;
+      svg.appendChild(label);
+    });
+  }
+
+  function toggleSelect(arr, item) {
+    const idx = arr.indexOf(item);
+    if (idx >= 0) arr.splice(idx, 1);
+    else arr.push(item);
+  }
+
+  function handleVertexClick(vKey) {
+    if (!geoState.auxMode) {
+      setGeoFeedback('頂点同士を結ぶには「✏️ 補助線: ON」を押してください', 'neutral');
+      return;
+    }
+    toggleSelect(geoState.selectedVertices, vKey);
+    updateGeoSelectionUI();
+    renderGeoSVG();
+
+    if (geoState.selectedVertices.length === 2) {
+      const [v1, v2] = geoState.selectedVertices;
+      geoState.selectedVertices = [];
+      const pairId1 = `${v1}${v2}`;
+      const pairId2 = `${v2}${v1}`;
+      const lv = GEO_LEVELS[geoState.levelIdx];
+
+      const alreadyExists = lv.edges.some(e => (e.v1 === v1 && e.v2 === v2) || (e.v1 === v2 && e.v2 === v1))
+        || geoState.drawnAuxIds.has(pairId1) || geoState.drawnAuxIds.has(pairId2);
+
+      if (alreadyExists) {
+        rejectProofAction(`❌ 線分 ${v1}${v2} はすでに図形上に引かれています！`);
+        renderGeoSVG();
+        updateGeoSelectionUI();
+        return;
+      }
+
+      if (lv.invalidAuxMessages && (lv.invalidAuxMessages[pairId1] || lv.invalidAuxMessages[pairId2])) {
+        rejectProofAction(lv.invalidAuxMessages[pairId1] || lv.invalidAuxMessages[pairId2]);
+        renderGeoSVG();
+        updateGeoSelectionUI();
+        return;
+      }
+
+      const validAux = lv.validAuxLines.find(a => (a.v1 === v1 && a.v2 === v2) || (a.v1 === v2 && a.v2 === v1));
+      if (!validAux) {
+        rejectProofAction(`❌ そんな補助線（${v1}${v2}）は引けないか、この証明には使えません！`);
+        renderGeoSVG();
+        updateGeoSelectionUI();
+        return;
+      }
+
+      geoState.drawnAuxIds.add(validAux.id);
+      geoState.equalEdges.push([validAux.id, validAux.id]);
+      geoState.steps.push({ tag: '補助線', text: validAux.desc });
+      addPoints(200);
+      setGeoFeedback(`✨ 補助線成功！(+200 PT) ${validAux.desc}`, 'ok');
+      triggerTheoremEffect('aux', [validAux.v1, validAux.v2], `補助線 ${validAux.id} 召喚！ +200PT`);
+      renderProofSteps();
+      renderGeoSVG();
+      updateGeoSelectionUI();
+    }
+  }
+
+  function triggerTheoremEffect(type, targetIds, bannerTitle) {
+    const lv = GEO_LEVELS[geoState.levelIdx];
+    const fxLayer = document.getElementById('geo-fx-layer');
+    const ns = 'http://www.w3.org/2000/svg';
+    fxLayer.innerHTML = '';
+
+    showGamingWord(bannerTitle);
+    triggerRandomScreenEffect(true);
+    playTone(587.33, 'triangle', 0.14);
+    setTimeout(() => playTone(880, 'sine', 0.22), 90);
+
+    if (type === 'vertical') {
+      const ang = lv.angles.find(a => a.id === targetIds[0]);
+      const v = lv.vertices[ang.v];
+      const ring = document.createElementNS(ns, 'circle');
+      ring.setAttribute('cx', v.x);
+      ring.setAttribute('cy', v.y);
+      ring.setAttribute('class', 'fx-ring');
+      fxLayer.appendChild(ring);
+
+      targetIds.forEach(aid => {
+        const aObj = lv.angles.find(a => a.id === aid);
+        const r1 = lv.vertices[aObj.r1];
+        const r2 = lv.vertices[aObj.r2];
+        const l1 = document.createElementNS(ns, 'line');
+        l1.setAttribute('x1', v.x); l1.setAttribute('y1', v.y);
+        l1.setAttribute('x2', r1.x); l1.setAttribute('y2', r1.y);
+        l1.setAttribute('class', 'fx-vertical-spark');
+        fxLayer.appendChild(l1);
+
+        const l2 = document.createElementNS(ns, 'line');
+        l2.setAttribute('x1', v.x); l2.setAttribute('y1', v.y);
+        l2.setAttribute('x2', r2.x); l2.setAttribute('y2', r2.y);
+        l2.setAttribute('class', 'fx-vertical-spark');
+        fxLayer.appendChild(l2);
+      });
+      setTimeout(() => { fxLayer.innerHTML = ''; }, 900);
+      return;
+    }
+
+    if (type === 'isosceles') {
+      targetIds.forEach(aid => {
+        const aObj = lv.angles.find(a => a.id === aid);
+        if (!aObj) return;
+        const v = lv.vertices[aObj.v];
+        const ring = document.createElementNS(ns, 'circle');
+        ring.setAttribute('cx', v.x);
+        ring.setAttribute('cy', v.y);
+        ring.setAttribute('r', 18);
+        ring.setAttribute('class', 'fx-ring');
+        fxLayer.appendChild(ring);
+      });
+      setTimeout(() => { fxLayer.innerHTML = ''; }, 900);
+      return;
+    }
+
+    if (type === 'triangleSum') {
+      targetIds.forEach(aid => {
+        const aObj = lv.angles.find(a => a.id === aid);
+        if (!aObj) return;
+        const v = lv.vertices[aObj.v];
+        const dot = document.createElementNS(ns, 'circle');
+        dot.setAttribute('cx', v.x);
+        dot.setAttribute('cy', v.y);
+        dot.setAttribute('r', 12);
+        dot.setAttribute('class', 'fx-ring');
+        fxLayer.appendChild(dot);
+      });
+      setTimeout(() => { fxLayer.innerHTML = ''; }, 900);
+      return;
+    }
+
+    if (type === 'sas') {
+      lv.triangles.forEach(tri => {
+        const pts = tri.verts.map(k => lv.vertices[k]);
+        const cx = pts.reduce((sum, p) => sum + p.x, 0) / pts.length;
+        const cy = pts.reduce((sum, p) => sum + p.y, 0) / pts.length;
+        const ring = document.createElementNS(ns, 'circle');
+        ring.setAttribute('cx', cx);
+        ring.setAttribute('cy', cy);
+        ring.setAttribute('r', 32);
+        ring.setAttribute('class', 'fx-ring');
+        fxLayer.appendChild(ring);
+      });
+      setTimeout(() => { fxLayer.innerHTML = ''; }, 900);
+      return;
+    }
+
+    if (type === 'aux') {
+      const a = lv.vertices[targetIds[0]];
+      const b = lv.vertices[targetIds[1]];
+      const line = document.createElementNS(ns, 'line');
+      line.setAttribute('x1', a.x);
+      line.setAttribute('y1', a.y);
+      line.setAttribute('x2', b.x);
+      line.setAttribute('y2', b.y);
+      line.setAttribute('class', 'fx-aux-spark');
+      fxLayer.appendChild(line);
+      setTimeout(() => { fxLayer.innerHTML = ''; }, 1100);
+    }
+  }
+
+  function applyVerticalAngles() {
+    const lv = GEO_LEVELS[geoState.levelIdx];
+    const selected = geoState.selectedAngles;
+    const pair = lv.verticalPairs.find(p =>
+      selected.includes(p[0]) && selected.includes(p[1]) && selected.length <= 2
+    );
+    if (!pair) {
+      rejectProofAction('❌ 対頂角のペアではありません！向かい合う角を2つ選んでください。');
+      return;
+    }
+    if (hasEqualAngle(pair[0], pair[1])) {
+      setGeoFeedback('✅ この対頂角はすでに等しいと導出済みです。', 'ok');
+      return;
+    }
+    geoState.equalAngles.push([pair[0], pair[1]]);
+    geoState.steps.push({ tag: '定理', text: `対頂角：∠${pair[0]} = ∠${pair[1]}` });
+    addPoints(250);
+    setGeoFeedback('⚔️ 対頂角定理発動！(+250 PT)', 'ok');
+    triggerTheoremEffect('vertical', pair, '対頂角は等しい！ +250PT');
+    geoState.selectedAngles = [];
+    renderProofSteps();
+    renderGeoSVG();
+    updateGeoSelectionUI();
+  }
+
+  function applyIsoscelesBaseAngles() {
+    const lv = GEO_LEVELS[geoState.levelIdx];
+    const selectedAngles = geoState.selectedAngles;
+    const iso = lv.isoscelesTris.find(t =>
+      hasEqualEdge(t.side1, t.side2) &&
+      selectedAngles.includes(t.base1) &&
+      selectedAngles.includes(t.base2)
+    );
+    if (!iso) {
+      rejectProofAction('❌ 二等辺三角形の等しい2辺と底角を選択してください。');
+      return;
+    }
+    geoState.equalAngles.push([iso.base1, iso.base2]);
+    geoState.steps.push({ tag: '定理', text: `二等辺三角形の底角：∠${iso.base1} = ∠${iso.base2}` });
+    addPoints(300);
+    setGeoFeedback('⚖️ 底角定理発動！(+300 PT)', 'ok');
+    triggerTheoremEffect('isosceles', [iso.base1, iso.base2], '二等辺三角形の底角！ +300PT');
+    geoState.selectedEdges = [];
+    geoState.selectedAngles = [];
+    renderProofSteps();
+    renderGeoSVG();
+    updateGeoSelectionUI();
+    checkGeoGoal();
+  }
+
+  function applyTriangleSum() {
+    const lv = GEO_LEVELS[geoState.levelIdx];
+    const selected = geoState.selectedAngles;
+    if (selected.length !== 3) {
+      rejectProofAction('❌ 同じ三角形の角を3つ選択してください。');
+      return;
+    }
+    const tri = lv.triangles.find(t =>
+      t.angles && t.angles.length === 3 &&
+      t.angles.every(a => selected.includes(a))
+    );
+    if (!tri) {
+      rejectProofAction('❌ 選択した3つの角は同じ三角形の内角ではありません。');
+      return;
+    }
+    geoState.triangleSumDone.add(tri.name);
+    geoState.steps.push({ tag: '定理', text: `${tri.name} の内角の和は 180°` });
+    addPoints(200);
+    setGeoFeedback(`🔺 三角形の内角の和を発動！(+200 PT) ${tri.name} = 180°`, 'ok');
+    triggerTheoremEffect('triangleSum', tri.angles, `${tri.name} は180°！ +200PT`);
+    geoState.selectedAngles = [];
+    renderProofSteps();
+    renderGeoSVG();
+    updateGeoSelectionUI();
+  }
+
+  function applySAS() {
+    const lv = GEO_LEVELS[geoState.levelIdx];
+    let valid = false;
+    if (lv.id === 0) {
+      valid = hasEqualEdge('AO', 'BO') &&
+        hasEqualEdge('CO', 'DO') &&
+        hasEqualAngle('AOC', 'BOD');
+    } else if (lv.id === 2) {
+      valid = geoState.drawnAuxIds.has('AC') &&
+        hasEqualEdge('AB', 'AD') &&
+        hasEqualEdge('BC', 'DC');
+    }
+    if (!valid) {
+      rejectProofAction('❌ 合同条件が揃っていません。対応する辺・角を確認してください。');
+      return;
+    }
+    const goal = lv.goalCongruence;
+    if (!goal) {
+      rejectProofAction('❌ このステージには合同による結論はありません。');
+      return;
+    }
+    const key = goal.join(' ≡ ');
+    if (!geoState.congruentTris.includes(key)) {
+      geoState.congruentTris.push(key);
+      geoState.steps.push({ tag: '合同', text: `${goal[0]} ≡ ${goal[1]}（合同条件による）` });
+      addPoints(500);
+      setGeoFeedback(`⚡ 合同証明成功！(+500 PT) ${key}`, 'ok');
+      triggerTheoremEffect('sas', goal, '合同証明成功！ +500PT');
+    } else {
+      setGeoFeedback('✅ この合同はすでに導出済みです。', 'ok');
+    }
+    geoState.selectedEdges = [];
+    geoState.selectedAngles = [];
+    renderProofSteps();
+    renderGeoSVG();
+    updateGeoSelectionUI();
+    checkGeoGoal();
+  }
+
+  function checkGeoGoal() {
+    const lv = GEO_LEVELS[geoState.levelIdx];
+    let achieved = false;
+    if (lv.goalCongruence) {
+      achieved = geoState.congruentTris.includes(lv.goalCongruence.join(' ≡ '));
+    } else if (lv.goalAngleEq) {
+      achieved = hasEqualAngle(lv.goalAngleEq[0], lv.goalAngleEq[1]);
+    }
+    if (!achieved || geoState.stageClearAwarded) return;
+
+    geoState.stageClearAwarded = true;
+    geoState.clearedLevels.add(geoState.levelIdx);
+    geoState.steps.push({ tag: '結論', text: lv.goalText.replace('結論：', '') });
+    addPoints(1000);
+    setGeoFeedback(`🏆 STAGE CLEAR！(+1000 PT) ${lv.goalText}`, 'ok');
+    renderProofSteps();
+    renderGeoTabs();
+  }
+
+  function clearGeoSelection() {
+    geoState.selectedEdges = [];
+    geoState.selectedAngles = [];
+    geoState.selectedVertices = [];
+    renderGeoSVG();
+    updateGeoSelectionUI();
+    setGeoFeedback('選択を解除しました。', 'neutral');
+  }
+
+  document.querySelectorAll('.theorem-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (geoState.auxMode) {
+        rejectProofAction('補助線モード中は定理を発動できません。「補助線: ON」をOFFにしてください。');
+        return;
+      }
+      const type = btn.dataset.th;
+      if (type === 'vertical') applyVerticalAngles();
+      if (type === 'isosceles') applyIsoscelesBaseAngles();
+      if (type === 'triangleSum') applyTriangleSum();
+      if (type === 'sas') applySAS();
+    });
+  });
+
+  document.getElementById('geo-aux-btn').addEventListener('click', () => {
+    geoState.auxMode = !geoState.auxMode;
+    geoState.selectedEdges = [];
+    geoState.selectedAngles = [];
+    geoState.selectedVertices = [];
+    const btn = document.getElementById('geo-aux-btn');
+    btn.classList.toggle('active', geoState.auxMode);
+    btn.textContent = geoState.auxMode ? '✏️ 補助線: ON' : '✏️ 補助線: OFF';
+    setGeoFeedback(
+      geoState.auxMode
+        ? '補助線モード：引きたい線分の両端となる2つの頂点をタップ'
+        : '図形上の「辺」や「角」をタップして定理を発動しよう！',
+      'neutral'
+    );
+    renderGeoSVG();
+    updateGeoSelectionUI();
+  });
+
+  document.getElementById('geo-clear-sel').addEventListener('click', clearGeoSelection);
+  document.getElementById('geo-reset-btn').addEventListener('click', () => loadGeoLevel(geoState.levelIdx));
+  document.getElementById('back-home-geo').addEventListener('click', () => showScreen('home'));
+  document.getElementById('start-geo-btn').addEventListener('click', () => {
+    showScreen('geo');
+    loadGeoLevel(geoState.levelIdx);
+  });
+
+  document.getElementById('start-vocab-btn').addEventListener('click', startVocabGame);
+  document.getElementById('back-home-vocab').addEventListener('click', () => showScreen('home'));
+  document.getElementById('start-gacha-btn').addEventListener('click', () => showScreen('gacha'));
+  document.getElementById('back-home-gacha').addEventListener('click', () => showScreen('home'));
+  document.getElementById('pull-1-btn').addEventListener('click', () => pullGacha(1));
+  document.getElementById('pull-3-btn').addEventListener('click', () => pullGacha(3));
+  document.getElementById('start-read-btn').addEventListener('click', () => {
+    showScreen('read');
+    buildReadStage();
+  });
+  document.getElementById('back-home-read').addEventListener('click', () => showScreen('home'));
+  document.getElementById('set-text-btn').addEventListener('click', () => {
+    stopRecognition();
+    stopSimulation();
+    buildReadStage();
+  });
+  document.getElementById('rec-start-btn').addEventListener('click', startRecognition);
+  document.getElementById('rec-stop-btn').addEventListener('click', () => {
+    stopRecognition();
+    stopSimulation();
+    if (cursor < tokens.length) setReadStatus('停止中：「開始」または「疑似音読」で再開できます', 'idle');
+  });
+  document.getElementById('rec-reset-btn').addEventListener('click', resetReadSession);
+  document.getElementById('hide-toggle-btn').addEventListener('click', toggleHideMode);
+  document.getElementById('sim-toggle-btn').addEventListener('click', toggleSimulation);
+
+  loadSaveData();
+  loadGeoLevel(0);
+  updateRankUI();
+</script>
+</body>
+</html>
